@@ -17,7 +17,7 @@ import { ReviewsScreen } from './components/screens/ReviewsScreen';
 import { SettingsScreen } from './components/screens/SettingsScreen';
 
 const AppShell: React.FC = () => {
-  const { activeScreen, deviceView, serverStatus, db, t, language } = useSchool();
+  const { activeScreen, deviceView, db, t, language } = useSchool();
 
   const deviceWidthClass =
     deviceView === 'mobile'
@@ -61,19 +61,6 @@ const AppShell: React.FC = () => {
     <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] transition-colors duration-200">
       <div className={deviceWidthClass}>
         <Header />
-
-        {/* Honest Database Status Banner */}
-        {!(serverStatus.supabaseConfigured && serverStatus.supabaseTablesReady) && (
-          <div className="no-print border-b theme-border bg-amber-50/90 dark:bg-amber-950/50 text-amber-900 dark:text-amber-200 text-xs">
-            <div className="max-w-[1440px] mx-auto px-4 py-1.5 flex items-center justify-between gap-2">
-              <span className="truncate">
-                {serverStatus.supabaseConfigured
-                  ? `Supabase connected (${serverStatus.supabaseProjectHost || 'project'}) — run the SQL setup script to create admission tables.`
-                  : t.demoModeBanner}
-              </span>
-            </div>
-          </div>
-        )}
 
         <main className="max-w-[1440px] mx-auto px-4 sm:px-6 py-6 pb-24">
           {renderScreen()}

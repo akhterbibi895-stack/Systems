@@ -5,6 +5,7 @@ import type { DeviceViewMode, ThemeId } from '../../types/school';
 import { ADMISSION_SETUP_SQL } from '../../utils/admissionSchemaSql';
 import { ALL_THEMES } from '../../utils/i18n';
 import { isSupabaseConfigured } from '../../utils/supabaseClient';
+import { resolveAssetUrl } from '../../utils/assetUrl';
 import {
   Button,
   Card,
@@ -96,7 +97,7 @@ export const SettingsScreen: React.FC = () => {
         <Card className="p-5 max-w-3xl space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-center gap-4 pb-4 border-b theme-border">
             <img
-              src={db.settings.logoUrl || '/assets/school-logo.jpg'}
+              src={resolveAssetUrl(db.settings.logoUrl, 'assets/school-logo.jpg')}
               alt="Current school logo"
               className="w-20 h-20 rounded-full object-cover border-2 border-amber-300 bg-white shrink-0"
             />

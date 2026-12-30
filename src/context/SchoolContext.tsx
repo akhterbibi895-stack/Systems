@@ -32,6 +32,12 @@ import {
   upsertAttendanceBatch,
 } from '../utils/schoolRules';
 import { getTranslations } from '../utils/i18n';
+import {
+  getSupabaseHost,
+  isSupabaseConfigured,
+  probeSupabaseDirect,
+  submitAdmissionDirect,
+} from '../utils/supabaseClient';
 
 const STORAGE_DB_KEY = 'schoolmate_ai_demo_db_v1';
 const STORAGE_THEME_KEY = 'schoolmate_ai_theme_v1';
@@ -211,21 +217,33 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [studentClassFilter, setStudentClassFilter] = useState<string>('all');
 
   const [theme, setThemeState] = useState<ThemeId>(() => {
-    const saved = localStorage.getItem(STORAGE_THEME_KEY) as ThemeId | null;
-    if (saved && ['light-pink', 'light-orange', 'dark-blue', 'light-blue'].includes(saved)) {
-      return saved;
+    try {
+      const saved = localStorage.getItem(STORAGE_THEME_KEY) as ThemeId | null;
+      if (saved && ['light-pink', 'light-orange', 'dark-blue', 'light-blue'].includes(saved)) {
+        return saved;
+      }
+    } catch {
+      // ignore restricted storage
     }
     return 'light-blue';
   });
 
   const [language, setLanguageState] = useState<Language>(() => {
-    const saved = localStorage.getItem(STORAGE_LANG_KEY) as Language | null;
-    return saved === 'ur' ? 'ur' : 'en';
+    try {
+      const saved = localStorage.getItem(STORAGE_LANG_KEY) as Language | null;
+      return saved === 'ur' ? 'ur' : 'en';
+    } catch {
+      return 'en';
+    }
   });
 
   const [deviceView, setDeviceViewState] = useState<DeviceViewMode>(() => {
-    const saved = localStorage.getItem(STORAGE_DEVICE_KEY) as DeviceViewMode | null;
-    if (saved && ['auto', 'mobile', 'tablet', 'laptop'].includes(saved)) return saved;
+    try {
+      const saved = localStorage.getItem(STORAGE_DEVICE_KEY) as DeviceViewMode | null;
+      if (saved && ['auto', 'mobile', 'tablet', 'laptop'].includes(saved)) return saved;
+    } catch {
+      // ignore restricted storage
+    }
     return 'auto';
   });
 
@@ -258,18 +276,30 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     root.setAttribute('data-theme', theme);
     if (theme === 'dark-blue') root.classList.add('dark');
     else root.classList.remove('dark');
-    localStorage.setItem(STORAGE_THEME_KEY, theme);
+    try {
+      localStorage.setItem(STORAGE_THEME_KEY, theme);
+    } catch {
+      // ignore storage errors
+    }
   }, [theme]);
 
   useEffect(() => {
     const root = document.documentElement;
     root.setAttribute('lang', language);
     root.setAttribute('dir', language === 'ur' ? 'rtl' : 'ltr');
-    localStorage.setItem(STORAGE_LANG_KEY, language);
+    try {
+      localStorage.setItem(STORAGE_LANG_KEY, language);
+    } catch {
+      // ignore storage errors
+    }
   }, [language]);
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_DEVICE_KEY, deviceView);
+    try {
+      localStorage.setItem(STORAGE_DEVICE_KEY, deviceView);
+    } catch {
+      // ignore storage errors
+    }
   }, [deviceView]);
 
   useEffect(() => {
@@ -280,25 +310,41 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   }, [db]);
 
-  // Fetch honest server configuration status (Gemini & Supabase)
+  // Fetch honest server configuration status (Gemini & Supabase), falling back cleanly on static hosts like GitHub Pages
   const refreshServerStatus = useCallback(async (force = false) => {
     try {
       const r = await fetch(force ? '/api/status?refresh=1' : '/api/status');
-      if (!r.ok) return;
-      const data = await r.json();
-      if (data) {
-        setServerStatus({
-          mode: data.mode === 'supabase' ? 'supabase' : 'demo',
-          geminiConfigured: Boolean(data.geminiConfigured),
-          geminiModel: String(data.geminiModel || 'gemini-helium'),
-          supabaseConfigured: Boolean(data.supabaseConfigured),
-          supabaseTablesReady: Boolean(data.supabaseTablesReady),
-          supabaseProjectHost: data.supabaseProjectHost ? String(data.supabaseProjectHost) : null,
-          supabaseHint: data.supabaseHint ? String(data.supabaseHint) : undefined,
-        });
+      const ct = r.headers.get('content-type') || '';
+      if (r.ok && ct.includes('application/json')) {
+        const data = await r.json();
+        if (data) {
+          setServerStatus({
+            mode: data.mode === 'supabase' ? 'supabase' : 'demo',
+            geminiConfigured: Boolean(data.geminiConfigured),
+            geminiModel: String(data.geminiModel || 'gemini-helium'),
+            supabaseConfigured: Boolean(data.supabaseConfigured),
+            supabaseTablesReady: Boolean(data.supabaseTablesReady),
+            supabaseProjectHost: data.supabaseProjectHost ? String(data.supabaseProjectHost) : null,
+            supabaseHint: data.supabaseHint ? String(data.supabaseHint) : undefined,
+          });
+          return;
+        }
       }
     } catch {
-      // Keep honest demo fallback status
+      // Running on static host (e.g. GitHub Pages) without Express /api backend
+    }
+
+    if (isSupabaseConfigured) {
+      const probe = await probeSupabaseDirect();
+      setServerStatus({
+        mode: probe.ready ? 'supabase' : 'demo',
+        geminiConfigured: false,
+        geminiModel: 'gemini-helium',
+        supabaseConfigured: true,
+        supabaseTablesReady: probe.ready,
+        supabaseProjectHost: getSupabaseHost(),
+        supabaseHint: probe.hint,
+      });
     }
   }, []);
 
@@ -545,6 +591,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       let savedToSupabase = false;
       let notice: string | undefined;
 
+      let apiHandled = false;
       try {
         const resp = await fetch('/api/admissions', {
           method: 'POST',
@@ -568,19 +615,57 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           }),
         });
 
-        const payload = await resp.json().catch(() => ({}));
-        if (!resp.ok) {
-          return {
-            ok: false,
-            error: String(payload?.error || 'Could not submit admission application.'),
-          };
-        }
+        const ct = resp.headers.get('content-type') || '';
+        if (ct.includes('application/json')) {
+          apiHandled = true;
+          const payload = await resp.json().catch(() => ({}));
+          if (!resp.ok) {
+            return {
+              ok: false,
+              error: String(payload?.error || 'Could not submit admission application.'),
+            };
+          }
 
-        savedToSupabase = Boolean(payload?.savedToSupabase);
-        if (!savedToSupabase && payload?.message) {
-          notice = String(payload.message);
-        }
+          savedToSupabase = Boolean(payload?.savedToSupabase);
+          if (!savedToSupabase && payload?.message) {
+            notice = String(payload.message);
+          }
 
+          if (savedToSupabase) {
+            setServerStatus((prev) => ({
+              ...prev,
+              mode: 'supabase',
+              supabaseTablesReady: true,
+              supabaseHint: undefined,
+            }));
+          }
+        }
+      } catch {
+        // Static host fallback handled below
+      }
+
+      if (!apiHandled) {
+        const direct = await submitAdmissionDirect({
+          referenceNo,
+          studentName: data.studentName,
+          dateOfBirth: data.dateOfBirth,
+          guardianName: data.guardianName,
+          parentContact: data.parentContact,
+          whatsapp: data.whatsapp,
+          address: data.address,
+          classId: data.classId,
+          preferredSection: data.preferredSection,
+          previousSchool: data.previousSchool,
+          previousClass: data.previousClass,
+          admissionDate: data.admissionDate,
+          bFormDocName: data.bFormDocName,
+          guardianConsent: data.guardianConsent,
+        });
+        if (!direct.ok) {
+          return { ok: false, error: direct.error || 'Could not submit admission application.' };
+        }
+        savedToSupabase = direct.savedToSupabase;
+        notice = direct.notice;
         if (savedToSupabase) {
           setServerStatus((prev) => ({
             ...prev,
@@ -589,8 +674,6 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             supabaseHint: undefined,
           }));
         }
-      } catch {
-        notice = 'Could not reach the backend API; saved locally in this browser.';
       }
 
       const application: AdmissionApplication = {

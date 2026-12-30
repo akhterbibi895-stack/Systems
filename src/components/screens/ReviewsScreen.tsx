@@ -3,6 +3,7 @@ import { Camera, Check, Search, Star, Trash2, X } from 'lucide-react';
 import { useSchool } from '../../context/SchoolContext';
 import type { ReviewItem } from '../../types/school';
 import { DEMO_REVIEWER_AVATARS } from '../../utils/schoolData';
+import { resolveAssetUrl } from '../../utils/assetUrl';
 import {
   Button,
   Card,
@@ -28,15 +29,16 @@ interface ReviewerAvatarProps {
 
 const ReviewerAvatar: React.FC<ReviewerAvatarProps> = ({ name, src }) => {
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
-  const showImage = Boolean(src) && failedSrc !== src;
+  const resolvedSrc = src ? resolveAssetUrl(src) : '';
+  const showImage = Boolean(resolvedSrc) && failedSrc !== resolvedSrc;
 
   if (showImage) {
     return (
       <img
-        src={src}
+        src={resolvedSrc}
         alt={name}
         referrerPolicy="no-referrer"
-        onError={() => setFailedSrc(src ?? null)}
+        onError={() => setFailedSrc(resolvedSrc)}
         className="w-12 h-12 rounded-full object-cover object-top border-2 border-[var(--border-color)] shadow-xs shrink-0 bg-[var(--bg-subtle)]"
       />
     );

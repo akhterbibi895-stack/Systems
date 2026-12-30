@@ -24,6 +24,7 @@ import {
   TODAY_DATE,
 } from '../../utils/schoolData';
 import { formatPKR, summarizeAttendance, summarizeFees } from '../../utils/schoolRules';
+import { resolveAssetUrl } from '../../utils/assetUrl';
 import { Button, Card, Select, StatTile } from '../ui/Primitives';
 
 export const DashboardScreen: React.FC = () => {
@@ -110,7 +111,7 @@ export const DashboardScreen: React.FC = () => {
       >
         <div className="relative w-full overflow-hidden bg-slate-900">
           <img
-            src="/assets/school-hero-final.jpg"
+            src={resolveAssetUrl('/assets/school-hero-final.jpg')}
             alt="Government Girls High School, Okhli Mohla students and campus"
             className="block w-full h-auto"
             referrerPolicy="no-referrer"

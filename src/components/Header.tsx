@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { useSchool } from '../context/SchoolContext';
 import { ALL_THEMES, HEADER_NAV_SCREENS } from '../utils/i18n';
+import { resolveAssetUrl } from '../utils/assetUrl';
 
 export const Header: React.FC = () => {
   const {
@@ -32,7 +33,7 @@ export const Header: React.FC = () => {
   const [themeMenuOpen, setThemeMenuOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
 
-  const logoSrc = db.settings.logoUrl || '/assets/school-logo.jpg';
+  const logoSrc = resolveAssetUrl(db.settings.logoUrl, 'assets/school-logo.jpg');
 
   return (
     <header className="sticky top-0 z-40 shadow-md no-print">
@@ -43,7 +44,7 @@ export const Header: React.FC = () => {
       >
         {/* Clean campus photograph (Picture 1) blended softly behind the header */}
         <img
-          src="/assets/school-header-photo.jpg"
+          src={resolveAssetUrl('/assets/school-header-photo.jpg')}
           alt="Government Girls High School, Okhli Mohla campus"
           className="absolute inset-0 w-full h-full object-cover object-[center_22%] opacity-45 pointer-events-none select-none"
           referrerPolicy="no-referrer"

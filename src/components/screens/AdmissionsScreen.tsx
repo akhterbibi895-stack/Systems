@@ -4,6 +4,7 @@ import { useSchool } from '../../context/SchoolContext';
 import type { AdmissionApplication } from '../../types/school';
 import { TODAY_DATE } from '../../utils/schoolData';
 import { formatPKR, validatePakistaniPhone } from '../../utils/schoolRules';
+import { trackAdmissionDirect } from '../../utils/supabaseClient';
 import {
   Button,
   Card,
@@ -133,17 +134,32 @@ export const AdmissionsScreen: React.FC = () => {
     setIsTracking(true);
     try {
       if (serverStatus.supabaseConfigured && serverStatus.supabaseTablesReady) {
-        const resp = await fetch(`/api/admissions/track/${encodeURIComponent(q)}`);
-        if (resp.ok) {
-          const data = await resp.json();
-          if (data?.application) {
-            setTrackedResult(data.application);
+        let fetchedFromApi = false;
+        try {
+          const resp = await fetch(`/api/admissions/track/${encodeURIComponent(q)}`);
+          const ct = resp.headers.get('content-type') || '';
+          if (ct.includes('application/json')) {
+            fetchedFromApi = true;
+            if (resp.ok) {
+              const data = await resp.json();
+              if (data?.application) {
+                setTrackedResult(data.application);
+                return;
+              }
+            }
+          }
+        } catch {
+          // Static host fallback below
+        }
+
+        if (!fetchedFromApi) {
+          const direct = await trackAdmissionDirect(q);
+          if (direct) {
+            setTrackedResult(direct);
             return;
           }
         }
       }
-    } catch {
-      // Fallback cleanly to local applications list
     } finally {
       setIsTracking(false);
     }

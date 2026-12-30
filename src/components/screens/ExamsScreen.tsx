@@ -3,6 +3,7 @@ import { Plus, Printer, Save } from 'lucide-react';
 import { useSchool } from '../../context/SchoolContext';
 import { TODAY_DATE } from '../../utils/schoolData';
 import { calculateGrade, validateMarks } from '../../utils/schoolRules';
+import { resolveAssetUrl } from '../../utils/assetUrl';
 import {
   Button,
   Card,
@@ -355,7 +356,7 @@ export const ExamsScreen: React.FC = () => {
           {cardStudent && (
             <Card className="print-only-area p-6 max-w-2xl mx-auto bg-white text-slate-900 border-2 border-slate-200 space-y-5">
               <div className="text-center border-b border-slate-200 pb-4">
-                <img src={db.settings.logoUrl || '/assets/school-logo.jpg'} alt="School crest" className="w-16 h-16 rounded-full mx-auto mb-2 object-cover" />
+                <img src={resolveAssetUrl(db.settings.logoUrl, 'assets/school-logo.jpg')} alt="School crest" className="w-16 h-16 rounded-full mx-auto mb-2 object-cover" />
                 <h2 className="text-lg font-bold">{db.settings.schoolName}</h2>
                 <p className="text-xs text-slate-500">Official Student Result Card · Academic Session 2026</p>
               </div>

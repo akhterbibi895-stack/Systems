@@ -13,6 +13,7 @@ import { useSchool } from '../../context/SchoolContext';
 import type { FeeInvoice, FeeStatus, PaymentRecord } from '../../types/school';
 import { CURRENT_BILLING_MONTH } from '../../utils/schoolData';
 import { buildCsv, formatPKR, getInvoiceStatus, summarizeFees } from '../../utils/schoolRules';
+import { resolveAssetUrl } from '../../utils/assetUrl';
 import {
   Button,
   Card,
@@ -424,7 +425,7 @@ export const FeesScreen: React.FC = () => {
           <div className="space-y-4">
             <div className="print-only-area p-5 rounded-xl border-2 border-dashed theme-border space-y-3 bg-white text-slate-900">
               <div className="text-center border-b border-slate-200 pb-3">
-                <img src={db.settings.logoUrl || '/assets/school-logo.jpg'} alt="School crest" className="w-12 h-12 rounded-full mx-auto mb-1.5 object-cover" />
+                <img src={resolveAssetUrl(db.settings.logoUrl, 'assets/school-logo.jpg')} alt="School crest" className="w-12 h-12 rounded-full mx-auto mb-1.5 object-cover" />
                 <div className="font-bold text-sm">{db.settings.schoolName}</div>
                 <div className="text-[11px] text-slate-500">{db.settings.contactNumber} · Official Fee Receipt</div>
               </div>

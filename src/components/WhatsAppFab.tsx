@@ -1,6 +1,7 @@
 import React from 'react';
 import { useSchool } from '../context/SchoolContext';
 import { normalizePhone } from '../utils/schoolRules';
+import { resolveAssetUrl } from '../utils/assetUrl';
 
 export const WhatsAppFab: React.FC = () => {
   const { db, language, t } = useSchool();
@@ -32,7 +33,7 @@ export const WhatsAppFab: React.FC = () => {
       </span>
       <span className="w-14 h-14 sm:w-16 sm:h-16 rounded-full drop-shadow-[0_6px_14px_rgba(22,163,74,0.45)] flex items-center justify-center">
         <img
-          src="/assets/whatsapp-icon.png"
+          src={resolveAssetUrl('/assets/whatsapp-icon.png')}
           alt="WhatsApp contact button"
           className="w-full h-full object-contain"
           referrerPolicy="no-referrer"

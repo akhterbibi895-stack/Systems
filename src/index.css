@@ -1,0 +1,195 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root,
+[data-theme="light-pink"] {
+  --bg-canvas: #fdf6f8;
+  --bg-surface: #ffffff;
+  --bg-subtle: #f8e8ee;
+  --bg-hover: #f4d8e2;
+  --border-color: #ecd1db;
+  --text-primary: #2a121b;
+  --text-secondary: #684252;
+  --text-muted: #846070;
+  --accent: #be185d;
+  --accent-hover: #9d174d;
+  --accent-soft: #fce7f3;
+  --accent-text: #ffffff;
+  --chart-1: #be185d;
+  --chart-2: #0f766e;
+  --chart-3: #d97706;
+  --chart-4: #4f46e5;
+  --header-bg: #3b0d1f;
+  --header-text: #ffffff;
+  --shadow-card: 0 1px 3px rgba(42, 18, 27, 0.06), 0 1px 2px rgba(42, 18, 27, 0.04);
+}
+
+[data-theme="light-orange"] {
+  --bg-canvas: #fff8f3;
+  --bg-surface: #ffffff;
+  --bg-subtle: #ffedd5;
+  --bg-hover: #fed7aa;
+  --border-color: #f3d5bc;
+  --text-primary: #2c1507;
+  --text-secondary: #6e4228;
+  --text-muted: #8c5f44;
+  --accent: #c2410c;
+  --accent-hover: #9a3412;
+  --accent-soft: #ffedd5;
+  --accent-text: #ffffff;
+  --chart-1: #c2410c;
+  --chart-2: #15803d;
+  --chart-3: #1d4ed8;
+  --chart-4: #a21caf;
+  --header-bg: #431407;
+  --header-text: #ffffff;
+  --shadow-card: 0 1px 3px rgba(44, 21, 7, 0.06), 0 1px 2px rgba(44, 21, 7, 0.04);
+}
+
+[data-theme="dark-blue"] {
+  --bg-canvas: #0b1324;
+  --bg-surface: #121d35;
+  --bg-subtle: #1a2947;
+  --bg-hover: #22355c;
+  --border-color: #273b63;
+  --text-primary: #f1f5f9;
+  --text-secondary: #cbd5e1;
+  --text-muted: #94a3b8;
+  --accent: #38bdf8;
+  --accent-hover: #0ea5e9;
+  --accent-soft: #163056;
+  --accent-text: #061322;
+  --chart-1: #38bdf8;
+  --chart-2: #34d399;
+  --chart-3: #fbbf24;
+  --chart-4: #f472b6;
+  --header-bg: #070d1a;
+  --header-text: #f8fafc;
+  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.35), 0 1px 2px rgba(0, 0, 0, 0.25);
+}
+
+[data-theme="light-blue"] {
+  --bg-canvas: #f4f8fc;
+  --bg-surface: #ffffff;
+  --bg-subtle: #e6f0fa;
+  --bg-hover: #d4e5f7;
+  --border-color: #c8dced;
+  --text-primary: #0f2537;
+  --text-secondary: #3c5a72;
+  --text-muted: #5c7890;
+  --accent: #0369a1;
+  --accent-hover: #075985;
+  --accent-soft: #e0f2fe;
+  --accent-text: #ffffff;
+  --chart-1: #0369a1;
+  --chart-2: #15803d;
+  --chart-3: #d97706;
+  --chart-4: #be185d;
+  --header-bg: #0c2d48;
+  --header-text: #ffffff;
+  --shadow-card: 0 1px 3px rgba(15, 37, 55, 0.06), 0 1px 2px rgba(15, 37, 55, 0.04);
+}
+
+html,
+body {
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+html[dir="rtl"],
+html[dir="rtl"] body {
+  font-family: 'Noto Sans Arabic', 'Noto Nastaliq Urdu', 'Plus Jakarta Sans', sans-serif;
+}
+
+.font-display {
+  font-family: 'Outfit', 'Plus Jakarta Sans', sans-serif;
+}
+
+html[dir="rtl"] .font-display {
+  font-family: 'Noto Nastaliq Urdu', 'Noto Sans Arabic', sans-serif;
+  line-height: 1.7;
+}
+
+.font-mono-num {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.theme-surface {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  box-shadow: var(--shadow-card);
+}
+
+.theme-subtle {
+  background-color: var(--bg-subtle);
+}
+
+.theme-border {
+  border-color: var(--border-color);
+}
+
+.theme-accent-btn {
+  background-color: var(--accent);
+  color: var(--accent-text);
+}
+
+.theme-accent-btn:hover {
+  background-color: var(--accent-hover);
+}
+
+.theme-input {
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  border: 1px solid var(--border-color);
+}
+
+.theme-input::placeholder {
+  color: var(--text-muted);
+}
+
+.theme-input:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 0px;
+  border-color: var(--accent);
+}
+
+/* Clean scrollbar for horizontal header navigation */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@media print {
+  header,
+  .no-print,
+  .whatsapp-fab {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+  .print-only-area {
+    display: block !important;
+    position: static !important;
+    box-shadow: none !important;
+    border: 1px solid #d1d5db !important;
+  }
+}

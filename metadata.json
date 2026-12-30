@@ -1,0 +1,6 @@
+{
+  "name": "SchoolMate AI — Government Girls High School, Okhli Mohla",
+  "description": "Complete bilingual (English & Urdu RTL) school management web application for Government Girls High School, Okhli Mohla with admissions, attendance, fees, exams, reports, and Gemini AI performance analysis.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

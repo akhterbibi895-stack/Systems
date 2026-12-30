@@ -36,7 +36,7 @@ const INITIAL_FORM = {
 };
 
 export const AdmissionsScreen: React.FC = () => {
-  const { db, language, t, currentUser, serverStatus, setActiveScreen, submitAdmission, updateApplicationStatus, addToast } = useSchool();
+  const { db, language, t, currentUser, serverStatus, submitAdmission, updateApplicationStatus, addToast } = useSchool();
   const [tab, setTab] = useState<'apply' | 'track' | 'review'>('apply');
   const [form, setForm] = useState(INITIAL_FORM);
   const [formError, setFormError] = useState('');
@@ -253,9 +253,6 @@ export const AdmissionsScreen: React.FC = () => {
                 {!submittedApp.savedToSupabase && submitNotice && (
                   <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-xs flex flex-wrap items-center justify-between gap-2 no-print">
                     <span>{submitNotice}</span>
-                    <Button size="sm" onClick={() => setActiveScreen('settings')}>
-                      Open Database Setup
-                    </Button>
                   </div>
                 )}
                 <div className="flex flex-wrap gap-2 no-print">
@@ -465,15 +462,6 @@ export const AdmissionsScreen: React.FC = () => {
                     : 'Local Demo Storage'}
                 </span>
               </div>
-              {serverStatus.supabaseConfigured && !serverStatus.supabaseTablesReady && (
-                <button
-                  type="button"
-                  onClick={() => setActiveScreen('settings')}
-                  className="underline font-medium cursor-pointer"
-                >
-                  Copy SQL setup script in Settings
-                </button>
-              )}
             </div>
             <div className="space-y-2.5 text-sm">
               <div className="flex justify-between py-2 border-b theme-border">

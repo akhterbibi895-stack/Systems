@@ -112,7 +112,7 @@ export async function submitAdmissionDirect(
         return {
           ok: true,
           savedToSupabase: false,
-          notice: 'Supabase is connected, but admission tables have not been created yet. Run the SQL script in Settings > Database Setup.',
+          notice: 'Supabase is connected, but admission tables have not been created yet. Run the SQL script in your Supabase SQL Editor.',
         };
       }
       if (error.code === '23505') {

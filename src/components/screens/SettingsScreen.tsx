@@ -1,10 +1,8 @@
 import React, { useState } from 'react';
-import { Check, Copy, Monitor, RefreshCw, RotateCcw, Smartphone, Tablet } from 'lucide-react';
+import { Monitor, RotateCcw, Smartphone, Tablet } from 'lucide-react';
 import { DEMO_ACCOUNTS, useSchool } from '../../context/SchoolContext';
 import type { DeviceViewMode, ThemeId } from '../../types/school';
-import { ADMISSION_SETUP_SQL } from '../../utils/admissionSchemaSql';
 import { ALL_THEMES } from '../../utils/i18n';
-import { isSupabaseConfigured } from '../../utils/supabaseClient';
 import { resolveAssetUrl } from '../../utils/assetUrl';
 import {
   Button,
@@ -21,8 +19,7 @@ type SettingsTab =
   | 'language'
   | 'device'
   | 'account'
-  | 'notifications'
-  | 'database';
+  | 'notifications';
 
 export const SettingsScreen: React.FC = () => {
   const {
@@ -36,18 +33,13 @@ export const SettingsScreen: React.FC = () => {
     currentUser,
     loginDemo,
     logout,
-    serverStatus,
-    refreshServerStatus,
     updateSettings,
     resetDemoData,
     requestConfirm,
-    addToast,
     t,
   } = useSchool();
 
   const [tab, setTab] = useState<SettingsTab>('school');
-  const [copiedSql, setCopiedSql] = useState(false);
-  const [checkingConn, setCheckingConn] = useState(false);
   const [schoolForm, setSchoolForm] = useState({
     schoolName: db.settings.schoolName,
     schoolNameUr: db.settings.schoolNameUr,
@@ -89,7 +81,6 @@ export const SettingsScreen: React.FC = () => {
           { id: 'device', label: 'Device View' },
           { id: 'account', label: 'Account' },
           { id: 'notifications', label: 'Notifications' },
-          { id: 'database', label: 'Database Setup' },
         ]}
       />
 
@@ -315,86 +306,6 @@ export const SettingsScreen: React.FC = () => {
               />
             </label>
           ))}
-        </Card>
-      )}
-
-      {tab === 'database' && (
-        <Card className="p-5 max-w-3xl space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-base font-semibold text-[var(--text-primary)]">Supabase Database Connection</h2>
-            <Button
-              size="sm"
-              disabled={checkingConn}
-              onClick={async () => {
-                setCheckingConn(true);
-                await refreshServerStatus();
-                setCheckingConn(false);
-                addToast('Checked Supabase connection status.', 'info');
-              }}
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${checkingConn ? 'animate-spin' : ''}`} />
-              <span>{checkingConn ? 'Checking...' : 'Check Connection'}</span>
-            </Button>
-          </div>
-
-          <div className={`p-4 rounded-xl border text-sm ${
-            serverStatus.supabaseConfigured && serverStatus.supabaseTablesReady
-              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-              : serverStatus.supabaseConfigured || isSupabaseConfigured
-              ? 'bg-amber-50 border-amber-200 text-amber-900'
-              : 'bg-slate-50 border-slate-200 text-slate-900'
-          }`}>
-            <strong>
-              {serverStatus.supabaseConfigured && serverStatus.supabaseTablesReady
-                ? 'Connected & Ready — New Admissions save directly to Supabase'
-                : serverStatus.supabaseConfigured || isSupabaseConfigured
-                ? 'Connected to Supabase — SQL Table Setup Required'
-                : 'Disconnected — Running Interactive Local Demo Mode'}
-            </strong>
-            {serverStatus.supabaseProjectHost && (
-              <div className="text-xs font-mono-num mt-1">
-                Project Host: {serverStatus.supabaseProjectHost}
-              </div>
-            )}
-            <p className="text-xs mt-1">
-              {serverStatus.supabaseConfigured && serverStatus.supabaseTablesReady
-                ? 'Tables public.classes (12 classes) and public.admission_applications are live and protected by Row-Level Security.'
-                : serverStatus.supabaseHint || 'Paste and run the SQL script below in your Supabase SQL Editor to create the admission booking tables.'}
-            </p>
-          </div>
-
-          <div className="space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="text-xs font-semibold text-[var(--text-primary)]">
-                SQL Setup Script (Run in Supabase Dashboard → SQL Editor)
-              </div>
-              <Button
-                size="sm"
-                variant="primary"
-                onClick={async () => {
-                  try {
-                    await navigator.clipboard.writeText(ADMISSION_SETUP_SQL);
-                    setCopiedSql(true);
-                    addToast('SQL setup script copied to clipboard!', 'success');
-                    setTimeout(() => setCopiedSql(false), 2500);
-                  } catch {
-                    addToast('Select and copy the SQL text below.', 'info');
-                  }
-                }}
-              >
-                {copiedSql ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                <span>{copiedSql ? 'Copied SQL!' : 'Copy SQL Script'}</span>
-              </Button>
-            </div>
-            <pre className="p-3 rounded-xl bg-slate-950 text-slate-100 text-[11px] font-mono-num overflow-x-auto max-h-64 border border-slate-800 leading-relaxed">
-              {ADMISSION_SETUP_SQL}
-            </pre>
-            <ol className="text-xs text-[var(--text-secondary)] list-decimal ps-5 space-y-1">
-              <li>Open your Supabase project dashboard and click <strong>SQL Editor</strong> → <strong>New query</strong>.</li>
-              <li>Paste the copied SQL script (or <code className="font-mono-num">supabase/migrations/001_schema.sql</code>) and click <strong>Run</strong>.</li>
-              <li>Come back here and click <strong>Check Connection</strong>. Every New Admission booking form submission will then save straight into <code className="font-mono-num">public.admission_applications</code>.</li>
-            </ol>
-          </div>
         </Card>
       )}
     </div>

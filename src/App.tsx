@@ -17,7 +17,7 @@ import { ReviewsScreen } from './components/screens/ReviewsScreen';
 import { SettingsScreen } from './components/screens/SettingsScreen';
 
 const AppShell: React.FC = () => {
-  const { activeScreen, deviceView, serverStatus, db, t, language, setActiveScreen } = useSchool();
+  const { activeScreen, deviceView, serverStatus, db, t, language } = useSchool();
 
   const deviceWidthClass =
     deviceView === 'mobile'
@@ -71,13 +71,6 @@ const AppShell: React.FC = () => {
                   ? `Supabase connected (${serverStatus.supabaseProjectHost || 'project'}) — run the SQL setup script to create admission tables.`
                   : t.demoModeBanner}
               </span>
-              <button
-                type="button"
-                onClick={() => setActiveScreen('settings')}
-                className="font-semibold underline whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                Database Setup
-              </button>
             </div>
           </div>
         )}

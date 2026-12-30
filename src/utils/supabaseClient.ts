@@ -1,7 +1,14 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
-const url = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim();
-const anonKey = (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined)?.trim();
+// Supabase publishable keys are designed for public browser clients and protected by RLS.
+// Build-time VITE_SUPABASE_* env vars always take precedence when provided.
+const DEFAULT_SUPABASE_URL = 'https://gniwrwwgoseqeabjdkrt.supabase.co';
+const DEFAULT_SUPABASE_PUBLISHABLE_KEY = 'sb_publishable__SFTzYfvy6za8Bi5LFFBxg_vHg9njCg';
+
+const url = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim() || DEFAULT_SUPABASE_URL;
+const anonKey =
+  (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined)?.trim() ||
+  DEFAULT_SUPABASE_PUBLISHABLE_KEY;
 
 export const isSupabaseConfigured = Boolean(
   url && url.startsWith('https://') && anonKey && anonKey.length > 15

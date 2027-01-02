@@ -52,6 +52,7 @@ export interface Student {
   classId: string;
   section: string;
   parentContact: string;
+  parentEmail?: string;
   whatsapp?: string;
   address: string;
   admissionDate: string;
@@ -96,6 +97,7 @@ export interface AdmissionApplication {
   photoDataUrl?: string;
   guardianName: string;
   parentContact: string;
+  parentEmail?: string;
   whatsapp?: string;
   address: string;
   classId: string;
@@ -162,6 +164,19 @@ export interface ExamMark {
   examId: string;
   studentId: string;
   obtainedMarks: number;
+}
+
+export interface WeeklyProgressRecord {
+  id: string;
+  studentId: string;
+  classId: string;
+  weekStart: string; // YYYY-MM-DD
+  weekEnd: string;   // YYYY-MM-DD
+  attendanceScore?: number;
+  academicScore?: number;
+  behaviorNote?: string;
+  teacherRemarks?: string;
+  updatedAt?: string;
 }
 
 export interface GradeRule {
@@ -235,6 +250,7 @@ export interface SchoolDatabase {
   payments: PaymentRecord[];
   exams: Exam[];
   marks: ExamMark[];
+  weeklyProgress: WeeklyProgressRecord[];
   reviews: ReviewItem[];
   notifications: NotificationItem[];
   activityLogs: ActivityLog[];

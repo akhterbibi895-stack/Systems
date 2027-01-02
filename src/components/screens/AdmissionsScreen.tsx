@@ -3,7 +3,7 @@ import { CheckCircle2, CloudCheck, Database, Loader2, Printer, Search, XCircle }
 import { useSchool } from '../../context/SchoolContext';
 import type { AdmissionApplication } from '../../types/school';
 import { TODAY_DATE } from '../../utils/schoolData';
-import { formatPKR, validatePakistaniPhone } from '../../utils/schoolRules';
+import { formatPKR, validateEmail, validatePakistaniPhone } from '../../utils/schoolRules';
 import { trackAdmissionDirect } from '../../utils/supabaseClient';
 import {
   Button,
@@ -24,6 +24,7 @@ const INITIAL_FORM = {
   photoDataUrl: '',
   guardianName: '',
   parentContact: '',
+  parentEmail: '',
   whatsapp: '',
   address: '',
   classId: 'cls-1',
@@ -86,6 +87,10 @@ export const AdmissionsScreen: React.FC = () => {
       setFormError('Please enter a valid Pakistani WhatsApp number.');
       return;
     }
+    if (form.parentEmail.trim() && !validateEmail(form.parentEmail)) {
+      setFormError('Please enter a valid parent / guardian email address.');
+      return;
+    }
     if (form.dateOfBirth > TODAY_DATE) {
       setFormError('Date of birth cannot be in the future.');
       return;
@@ -103,6 +108,7 @@ export const AdmissionsScreen: React.FC = () => {
         photoDataUrl: form.photoDataUrl || undefined,
         guardianName: form.guardianName.trim(),
         parentContact: form.parentContact.trim(),
+        parentEmail: form.parentEmail.trim().toLowerCase() || undefined,
         whatsapp: form.whatsapp.trim() || undefined,
         address: form.address.trim(),
         classId: form.classId,
@@ -332,6 +338,16 @@ export const AdmissionsScreen: React.FC = () => {
                       value={form.whatsapp}
                       onChange={(e) => setForm({ ...form, whatsapp: e.target.value })}
                       placeholder="0302-3456782"
+                    />
+                  </div>
+                  <div>
+                    <FieldLabel label="Parent / Guardian Email (Optional)" htmlFor="adm-parent-email" />
+                    <Input
+                      id="adm-parent-email"
+                      type="email"
+                      value={form.parentEmail}
+                      onChange={(e) => setForm({ ...form, parentEmail: e.target.value })}
+                      placeholder="parent@example.com"
                     />
                   </div>
                   <div>
@@ -582,6 +598,9 @@ export const AdmissionsScreen: React.FC = () => {
                       <td className="py-3 px-4 text-xs">
                         <div className="text-[var(--text-primary)]">{app.guardianName}</div>
                         <div className="font-mono-num text-[var(--text-muted)]">{app.parentContact}</div>
+                        {app.parentEmail && (
+                          <div className="text-[11px] text-[var(--text-muted)] truncate max-w-[180px]">{app.parentEmail}</div>
+                        )}
                       </td>
                       <td className="py-3 px-4 whitespace-nowrap text-xs">
                         {getClassName(app.classId)} ({app.preferredSection})
@@ -603,7 +622,10 @@ export const AdmissionsScreen: React.FC = () => {
                               {app.status === 'pending' && (
                                 <Button
                                   size="sm"
-                                  onClick={() => updateApplicationStatus(app.id, 'under_review')}
+                                  onClick={async () => {
+                                    const res = await updateApplicationStatus(app.id, 'under_review');
+                                    if (!res.ok) addToast(res.error || 'Failed to update status', 'error');
+                                  }}
                                 >
                                   Review
                                 </Button>
@@ -611,8 +633,8 @@ export const AdmissionsScreen: React.FC = () => {
                               <Button
                                 size="sm"
                                 variant="primary"
-                                onClick={() => {
-                                  const res = updateApplicationStatus(app.id, 'approved');
+                                onClick={async () => {
+                                  const res = await updateApplicationStatus(app.id, 'approved');
                                   if (!res.ok) addToast(res.error || 'Failed to approve', 'error');
                                 }}
                               >
@@ -664,14 +686,14 @@ export const AdmissionsScreen: React.FC = () => {
             <Button onClick={() => setRejectModalApp(null)}>Cancel</Button>
             <Button
               variant="danger"
-              onClick={() => {
+              onClick={async () => {
                 if (!rejectModalApp) return;
-                updateApplicationStatus(
+                const res = await updateApplicationStatus(
                   rejectModalApp.id,
                   'rejected',
                   rejectReason.trim() || 'Requirements not met'
                 );
-                setRejectModalApp(null);
+                if (res.ok) setRejectModalApp(null);
               }}
             >
               Confirm Rejection

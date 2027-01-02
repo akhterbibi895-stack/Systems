@@ -31,6 +31,44 @@ export function normalizePhone(phone: string): string {
   return phone.replace(/\D/g, '');
 }
 
+export function validateEmail(email: string): boolean {
+  const trimmed = email.trim();
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed);
+}
+
+export function isValidUuid(id: string | undefined | null): boolean {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(id ?? '').trim());
+}
+
+export function validateWeeklyProgress(input: {
+  studentId: string;
+  weekStart: string;
+  weekEnd: string;
+  attendanceScore?: number;
+  academicScore?: number;
+}): string | null {
+  if (!input.studentId.trim()) return 'Please select a student.';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.weekStart) || !/^\d{4}-\d{2}-\d{2}$/.test(input.weekEnd)) {
+    return 'Please select valid week start and end dates.';
+  }
+  if (input.weekEnd < input.weekStart) {
+    return 'Week end date cannot be before week start date.';
+  }
+  if (
+    input.attendanceScore !== undefined &&
+    (Number.isNaN(input.attendanceScore) || input.attendanceScore < 0 || input.attendanceScore > 100)
+  ) {
+    return 'Attendance score must be between 0 and 100.';
+  }
+  if (
+    input.academicScore !== undefined &&
+    (Number.isNaN(input.academicScore) || input.academicScore < 0 || input.academicScore > 100)
+  ) {
+    return 'Academic score must be between 0 and 100.';
+  }
+  return null;
+}
+
 export function getInvoiceStatus(invoice: Pick<FeeInvoice, 'totalDue' | 'paidAmount'>): FeeStatus {
   if (invoice.paidAmount >= invoice.totalDue && invoice.totalDue > 0) return 'paid';
   if (invoice.paidAmount > 0) return 'partial';

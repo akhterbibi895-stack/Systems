@@ -149,6 +149,7 @@ async function startServer() {
     const gender = String(body.gender ?? 'Female').trim();
     const dateOfBirth = String(body.dateOfBirth ?? '').trim();
     const parentContact = String(body.parentContact ?? '').trim().slice(0, 30);
+    const parentEmail = String(body.parentEmail ?? '').trim().toLowerCase().slice(0, 160);
     const whatsapp = String(body.whatsapp ?? '').trim().slice(0, 30);
     const address = String(body.address ?? '').trim().slice(0, 300);
     const classId = String(body.classId ?? '').trim();
@@ -176,6 +177,9 @@ async function startServer() {
     }
     if (whatsapp && !PK_PHONE_REGEX.test(whatsapp.replace(/[\s-]/g, ''))) {
       errors.push('Enter a valid Pakistani WhatsApp number.');
+    }
+    if (parentEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(parentEmail)) {
+      errors.push('Enter a valid parent email address.');
     }
     if (!ALLOWED_CLASS_IDS.has(classId)) {
       errors.push('Selected class level is invalid.');
@@ -220,6 +224,7 @@ async function startServer() {
           date_of_birth: dateOfBirth,
           guardian_name: guardianName,
           parent_contact: parentContact,
+          parent_email: parentEmail || null,
           whatsapp: whatsapp || null,
           address,
           class_id: classId,

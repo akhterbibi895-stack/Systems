@@ -8,7 +8,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { Save } from 'lucide-react';
+import { Loader2, Save } from 'lucide-react';
 import { useSchool } from '../../context/SchoolContext';
 import type { AttendanceStatus } from '../../types/school';
 import { TODAY_DATE } from '../../utils/schoolData';
@@ -21,6 +21,8 @@ export const AttendanceScreen: React.FC = () => {
   const [classId, setClassId] = useState('cls-10');
   const [section, setSection] = useState('all');
   const [date, setDate] = useState(TODAY_DATE);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
 
   const classStudents = useMemo(
     () =>
@@ -53,17 +55,24 @@ export const AttendanceScreen: React.FC = () => {
     return { total, present, absent, late, leave, pct };
   }, [draft]);
 
-  const handleSave = () => {
-    saveAttendanceBatch(
-      classStudents.map((s) => ({
-        id: `att-${date}-${s.id}`,
-        studentId: s.id,
-        classId: s.classId,
-        section: s.section,
-        date,
-        status: draft[s.id] ?? 'present',
-      }))
-    );
+  const handleSave = async () => {
+    setSaveError('');
+    setSaving(true);
+    try {
+      const res = await saveAttendanceBatch(
+        classStudents.map((s) => ({
+          id: `att-${date}-${s.id}`,
+          studentId: s.id,
+          classId: s.classId,
+          section: s.section,
+          date,
+          status: draft[s.id] ?? 'present',
+        }))
+      );
+      if (!res.ok) setSaveError(res.error || 'Failed to save attendance to Supabase.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const setAll = (status: AttendanceStatus) => {
@@ -136,12 +145,18 @@ export const AttendanceScreen: React.FC = () => {
             </div>
             <div className="flex items-center gap-2">
               <Button size="sm" onClick={() => setAll('present')}>All Present</Button>
-              <Button variant="primary" size="sm" onClick={handleSave} className="flex-1">
-                <Save className="w-3.5 h-3.5" />
-                {t.attendance.saveAttendance}
+              <Button variant="primary" size="sm" onClick={() => void handleSave()} disabled={saving} className="flex-1">
+                {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+                {saving ? 'Saving...' : t.attendance.saveAttendance}
               </Button>
             </div>
           </Card>
+
+          {saveError && (
+            <div className="p-3 rounded-lg bg-rose-50 text-rose-800 border border-rose-200 text-xs">
+              {saveError}
+            </div>
+          )}
 
           <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
             <StatTile label="Students Listed" value={draftSummary.total} />

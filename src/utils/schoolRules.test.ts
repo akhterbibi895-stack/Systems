@@ -121,3 +121,37 @@ test('ID generators and CSV formula sanitization', () => {
   assert.equal(csvCell('=SUM(A1:A5)'), `"'=SUM(A1:A5)"`);
   assert.equal(csvCell('Ayesha "A"'), '"Ayesha ""A"""');
 });
+
+test('email, UUID, and weekly progress validations work properly', async () => {
+  const { isValidUuid, validateEmail, validateWeeklyProgress } = await import('./schoolRules');
+  assert.equal(validateEmail('parent@example.com'), true);
+  assert.equal(validateEmail('invalid-email'), false);
+  assert.equal(isValidUuid('550e8400-e29b-41d4-a716-446655440000'), true);
+  assert.equal(isValidUuid('stu-0001'), false);
+
+  assert.equal(
+    validateWeeklyProgress({
+      studentId: '550e8400-e29b-41d4-a716-446655440000',
+      weekStart: '2026-12-21',
+      weekEnd: '2026-12-26',
+      attendanceScore: 95,
+      academicScore: 88,
+    }),
+    null
+  );
+  assert.ok(
+    validateWeeklyProgress({
+      studentId: '550e8400-e29b-41d4-a716-446655440000',
+      weekStart: '2026-12-26',
+      weekEnd: '2026-12-21',
+    })?.includes('before')
+  );
+  assert.ok(
+    validateWeeklyProgress({
+      studentId: '550e8400-e29b-41d4-a716-446655440000',
+      weekStart: '2026-12-21',
+      weekEnd: '2026-12-26',
+      academicScore: 120,
+    })?.includes('0 and 100')
+  );
+});

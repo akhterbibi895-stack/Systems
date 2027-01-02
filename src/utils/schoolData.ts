@@ -482,6 +482,7 @@ export function createDemoDatabase(): SchoolDatabase {
     payments,
     exams,
     marks,
+    weeklyProgress: [],
     reviews,
     notifications,
     activityLogs,

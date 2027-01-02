@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   ActivityLog,
   AdmissionApplication,
@@ -7,6 +7,7 @@ import type {
   DeviceViewMode,
   Exam,
   ExamMark,
+  FeeInvoice,
   FemaleStaff,
   Language,
   NotificationItem,
@@ -18,7 +19,7 @@ import type {
   Student,
   Teacher,
   ThemeId,
-  UserRole,
+  WeeklyProgressRecord,
 } from '../types/school';
 import { createDemoDatabase, CURRENT_BILLING_MONTH, DEMO_REVIEWER_AVATARS, TODAY_DATE } from '../utils/schoolData';
 import {
@@ -30,20 +31,48 @@ import {
   generateRollNumber,
   isFemaleGender,
   upsertAttendanceBatch,
+  validateEmail,
+  validateWeeklyProgress,
 } from '../utils/schoolRules';
 import { getTranslations } from '../utils/i18n';
 import {
+  createStudentInSupabase,
+  deleteStudentInSupabase,
+  deleteWeeklyProgressInSupabase,
+  fetchSchoolDataFromSupabase,
+  getSupabaseClient,
   getSupabaseHost,
   isSupabaseConfigured,
+  loadCurrentSupabaseUser,
   probeSupabaseDirect,
+  recordFeePaymentInSupabase,
+  resetPasswordSupabase,
+  signInWithSupabase,
+  signOutSupabase,
+  signUpWithSupabase,
   submitAdmissionDirect,
+  updateAdmissionStatusInSupabase,
+  updateFeeInvoiceDueDateInSupabase,
+  updateStudentInSupabase,
+  upsertAttendanceBatchInSupabase,
+  upsertFeeInvoiceInSupabase,
+  upsertWeeklyProgressInSupabase,
 } from '../utils/supabaseClient';
 
 const STORAGE_DB_KEY = 'schoolmate_ai_demo_db_v1';
 const STORAGE_THEME_KEY = 'schoolmate_ai_theme_v1';
 const STORAGE_LANG_KEY = 'schoolmate_ai_lang_v1';
 const STORAGE_DEVICE_KEY = 'schoolmate_ai_device_v1';
-const STORAGE_AUTH_KEY = 'schoolmate_ai_auth_user_v1';
+
+const GUEST_USER: AuthUser = {
+  id: 'usr-guest',
+  name: 'Guest Visitor',
+  email: '',
+  role: 'parent',
+  linkedStudentIds: [],
+  avatarInitials: 'GV',
+  isDemo: true,
+};
 
 export interface ToastMessage {
   id: string;
@@ -66,50 +95,8 @@ export interface ConfirmOptions {
   message: string;
   confirmLabel?: string;
   danger?: boolean;
-  onConfirm: () => void;
+  onConfirm: () => void | Promise<void>;
 }
-
-export const DEMO_ACCOUNTS: Array<AuthUser & { passwordHint: string }> = [
-  {
-    id: 'usr-admin',
-    name: 'Mrs. Akhter Bibi (Admin)',
-    email: 'admin@gghs-okhlimohla.edu.pk',
-    role: 'admin',
-    avatarInitials: 'AB',
-    isDemo: true,
-    passwordHint: 'Demo Admin',
-  },
-  {
-    id: 'usr-teacher',
-    name: 'Miss Rubina Kausar',
-    email: 'rubina.kausar@gghs-okhlimohla.edu.pk',
-    role: 'teacher',
-    assignedClassIds: ['cls-9', 'cls-10'],
-    avatarInitials: 'RK',
-    isDemo: true,
-    passwordHint: 'Demo Teacher (Class 9–10)',
-  },
-  {
-    id: 'usr-student',
-    name: 'Ayesha Siddiqui (Class 10)',
-    email: 'student.demo@gghs-okhlimohla.edu.pk',
-    role: 'student',
-    linkedStudentIds: ['stu-0371'],
-    avatarInitials: 'AS',
-    isDemo: true,
-    passwordHint: 'Demo Student',
-  },
-  {
-    id: 'usr-parent',
-    name: 'Muhammad Akram (Parent)',
-    email: 'parent.demo@gghs-okhlimohla.edu.pk',
-    role: 'parent',
-    linkedStudentIds: ['stu-0371', 'stu-0340'],
-    avatarInitials: 'MA',
-    isDemo: true,
-    passwordHint: 'Demo Parent',
-  },
-];
 
 function loadInitialDb(): SchoolDatabase {
   try {
@@ -119,6 +106,7 @@ function loadInitialDb(): SchoolDatabase {
       if (parsed?.students?.length && parsed?.classes?.length && parsed?.settings) {
         return {
           ...parsed,
+          weeklyProgress: Array.isArray(parsed.weeklyProgress) ? parsed.weeklyProgress : [],
           reviews: Array.isArray(parsed.reviews)
             ? parsed.reviews.map((rev) =>
                 !rev.avatarUrl && DEMO_REVIEWER_AVATARS[rev.id]
@@ -149,14 +137,22 @@ interface SchoolContextValue {
   deviceView: DeviceViewMode;
   setDeviceView: (mode: DeviceViewMode) => void;
   currentUser: AuthUser;
+  authReady: boolean;
+  supabaseLoading: boolean;
+  supabaseSyncError: string | null;
+  refreshSupabaseData: () => Promise<void>;
   authModalOpen: boolean;
   authModalTab: 'login' | 'signup';
   openAuthModal: (tab?: 'login' | 'signup') => void;
   closeAuthModal: () => void;
-  loginDemo: (account: AuthUser, remember?: boolean) => void;
-  loginWithCredentials: (email: string, password: string, remember: boolean) => { ok: boolean; error?: string };
-  signUpPublic: (name: string, email: string, password: string, role: Exclude<UserRole, 'admin'>) => { ok: boolean; error?: string };
-  logout: () => void;
+  loginWithCredentials: (email: string, password: string) => Promise<{ ok: boolean; error?: string }>;
+  signUpPublic: (
+    name: string,
+    email: string,
+    password: string
+  ) => Promise<{ ok: boolean; needsEmailConfirm?: boolean; error?: string }>;
+  resetPassword: (email: string) => Promise<{ ok: boolean; error?: string }>;
+  logout: () => Promise<void>;
   toasts: ToastMessage[];
   addToast: (text: string, kind?: ToastMessage['kind']) => void;
   dismissToast: (id: string) => void;
@@ -170,8 +166,9 @@ interface SchoolContextValue {
   markAllNotificationsRead: () => void;
   // CRUD Mutations
   updateSettings: (patch: Partial<SchoolSettings>) => void;
-  updateStudent: (student: Student) => { ok: boolean; error?: string };
-  deleteStudent: (studentId: string) => void;
+  addStudent: (student: Omit<Student, 'id' | 'gender'>) => Promise<{ ok: boolean; error?: string; student?: Student }>;
+  updateStudent: (student: Student) => Promise<{ ok: boolean; error?: string }>;
+  deleteStudent: (studentId: string) => Promise<{ ok: boolean; error?: string }>;
   submitAdmission: (
     data: Omit<AdmissionApplication, 'id' | 'referenceNo' | 'status' | 'submittedAt' | 'gender'>
   ) => Promise<{
@@ -181,23 +178,44 @@ interface SchoolContextValue {
     savedToSupabase?: boolean;
     notice?: string;
   }>;
-  updateApplicationStatus: (appId: string, status: AdmissionApplication['status'], reason?: string) => {
+  updateApplicationStatus: (
+    appId: string,
+    status: AdmissionApplication['status'],
+    reason?: string
+  ) => Promise<{
     ok: boolean;
     error?: string;
     student?: Student;
-  };
+  }>;
   addTeacher: (teacher: Omit<Teacher, 'id' | 'gender'>) => { ok: boolean; error?: string };
   updateTeacher: (teacher: Teacher) => { ok: boolean; error?: string };
   deleteTeacher: (teacherId: string) => void;
   addFemaleStaff: (staff: Omit<FemaleStaff, 'id' | 'gender'>) => { ok: boolean; error?: string };
   deleteFemaleStaff: (staffId: string) => void;
   updateClassDetails: (classId: string, patch: { sections?: string[]; subjects?: string[]; teacherIds?: string[] }) => void;
-  saveAttendanceBatch: (records: AttendanceRecord[]) => void;
-  recordFeePayment: (invoiceId: string, amount: number, method: PaymentRecord['method'], note?: string) => {
+  saveAttendanceBatch: (records: AttendanceRecord[]) => Promise<{ ok: boolean; error?: string }>;
+  createOrUpdateFeeInvoice: (input: {
+    studentId: string;
+    billingMonth: string;
+    monthlyFee: number;
+    admissionFee: number;
+    dueDate: string;
+  }) => Promise<{ ok: boolean; error?: string; invoice?: FeeInvoice }>;
+  updateFeeInvoiceDueDate: (invoiceId: string, dueDate: string) => Promise<{ ok: boolean; error?: string }>;
+  recordFeePayment: (
+    invoiceId: string,
+    amount: number,
+    method: PaymentRecord['method'],
+    note?: string
+  ) => Promise<{
     ok: boolean;
     error?: string;
     payment?: PaymentRecord;
-  };
+  }>;
+  saveWeeklyProgress: (
+    input: Omit<WeeklyProgressRecord, 'id' | 'updatedAt'>
+  ) => Promise<{ ok: boolean; error?: string; record?: WeeklyProgressRecord }>;
+  deleteWeeklyProgress: (id: string) => Promise<{ ok: boolean; error?: string }>;
   addExam: (exam: Omit<Exam, 'id'>) => void;
   saveExamMarksBatch: (examId: string, entries: Array<{ studentId: string; obtainedMarks: number }>) => {
     ok: boolean;
@@ -247,28 +265,26 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return 'auto';
   });
 
-  const [currentUser, setCurrentUser] = useState<AuthUser>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_AUTH_KEY);
-      if (saved) return JSON.parse(saved) as AuthUser;
-    } catch {
-      // ignore
-    }
-    return DEMO_ACCOUNTS[0];
-  });
+  const [currentUser, setCurrentUser] = useState<AuthUser>(GUEST_USER);
+  const [authReady, setAuthReady] = useState(false);
+  const [supabaseLoading, setSupabaseLoading] = useState(false);
+  const [supabaseSyncError, setSupabaseSyncError] = useState<string | null>(null);
 
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authModalTab, setAuthModalTab] = useState<'login' | 'signup'>('login');
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [confirmDialog, setConfirmDialog] = useState<ConfirmOptions | null>(null);
   const [serverStatus, setServerStatus] = useState<ServerStatus>({
-    mode: 'demo',
+    mode: isSupabaseConfigured ? 'supabase' : 'demo',
     geminiConfigured: false,
     geminiModel: 'gemini-helium',
-    supabaseConfigured: false,
+    supabaseConfigured: isSupabaseConfigured,
     supabaseTablesReady: false,
-    supabaseProjectHost: null,
+    supabaseProjectHost: getSupabaseHost(),
   });
+
+  const isRealAuthRef = useRef(false);
+  isRealAuthRef.current = !currentUser.isDemo;
 
   // Sync theme and RTL direction to <html>
   useEffect(() => {
@@ -302,13 +318,106 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   }, [deviceView]);
 
+  // Only persist preview demo database locally when signed out — never store real Supabase PII in localStorage
   useEffect(() => {
+    if (!currentUser.isDemo) return;
     try {
       localStorage.setItem(STORAGE_DB_KEY, JSON.stringify(db));
     } catch {
       // ignore storage quota errors gracefully
     }
-  }, [db]);
+  }, [db, currentUser.isDemo]);
+
+  const addToast = useCallback((text: string, kind: ToastMessage['kind'] = 'success') => {
+    const id = `tst-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    setToasts((prev) => [...prev, { id, kind, text }]);
+    setTimeout(() => {
+      setToasts((prev) => prev.filter((item) => item.id !== id));
+    }, 4800);
+  }, []);
+
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((item) => item.id !== id));
+  }, []);
+
+  // Load real school records from Supabase when signed in via Supabase Auth (never mixes or inserts demo data)
+  const refreshSupabaseData = useCallback(async () => {
+    if (!isRealAuthRef.current) return;
+    setSupabaseLoading(true);
+    setSupabaseSyncError(null);
+    try {
+      const result = await fetchSchoolDataFromSupabase();
+      if (result.errors.length > 0) {
+        const msg = result.errors.join(' · ');
+        setSupabaseSyncError(msg);
+        addToast(`Failed to load some Supabase records: ${msg}`, 'error');
+      }
+      setDb((prev) => ({
+        ...prev,
+        students: result.students,
+        applications: result.applications,
+        attendance: result.attendance,
+        invoices: result.invoices,
+        payments: result.payments,
+        weeklyProgress: result.weeklyProgress,
+      }));
+    } finally {
+      setSupabaseLoading(false);
+    }
+  }, [addToast]);
+
+  // Restore real Supabase Auth session & listen to auth changes
+  useEffect(() => {
+    let active = true;
+    const sb = getSupabaseClient();
+    if (!sb) {
+      setAuthReady(true);
+      return;
+    }
+
+    const hydrateSession = async () => {
+      try {
+        const user = await loadCurrentSupabaseUser();
+        if (!active) return;
+        if (user) {
+          setCurrentUser(user);
+          isRealAuthRef.current = true;
+          await refreshSupabaseData();
+        } else {
+          setCurrentUser(GUEST_USER);
+          isRealAuthRef.current = false;
+        }
+      } finally {
+        if (active) setAuthReady(true);
+      }
+    };
+
+    void hydrateSession();
+
+    const { data: authSub } = sb.auth.onAuthStateChange((event) => {
+      if (event === 'SIGNED_OUT') {
+        setCurrentUser(GUEST_USER);
+        isRealAuthRef.current = false;
+        setSupabaseSyncError(null);
+        setDb(loadInitialDb());
+      } else if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED') {
+        void (async () => {
+          const user = await loadCurrentSupabaseUser();
+          if (!active || !user) return;
+          setCurrentUser(user);
+          isRealAuthRef.current = true;
+          if (event === 'SIGNED_IN') {
+            await refreshSupabaseData();
+          }
+        })();
+      }
+    });
+
+    return () => {
+      active = false;
+      authSub.subscription.unsubscribe();
+    };
+  }, [refreshSupabaseData]);
 
   // Fetch honest server configuration status (Gemini & Supabase), falling back cleanly on static hosts like GitHub Pages
   const refreshServerStatus = useCallback(async (force = false) => {
@@ -351,18 +460,6 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   useEffect(() => {
     void refreshServerStatus(false);
   }, [refreshServerStatus]);
-
-  const addToast = useCallback((text: string, kind: ToastMessage['kind'] = 'success') => {
-    const id = `tst-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    setToasts((prev) => [...prev, { id, kind, text }]);
-    setTimeout(() => {
-      setToasts((prev) => prev.filter((item) => item.id !== id));
-    }, 4200);
-  }, []);
-
-  const dismissToast = useCallback((id: string) => {
-    setToasts((prev) => prev.filter((item) => item.id !== id));
-  }, []);
 
   const logActivity = useCallback(
     (action: string, category: ActivityLog['category'], prevLogs: ActivityLog[]): ActivityLog[] => [
@@ -417,81 +514,67 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, []);
   const closeAuthModal = useCallback(() => setAuthModalOpen(false), []);
 
-  const loginDemo = useCallback(
-    (account: AuthUser, remember = true) => {
-      setCurrentUser(account);
-      if (remember) localStorage.setItem(STORAGE_AUTH_KEY, JSON.stringify(account));
-      setAuthModalOpen(false);
-      addToast(`Signed in as ${account.name}`, 'success');
-    },
-    [addToast]
-  );
-
   const loginWithCredentials = useCallback(
-    (email: string, password: string, remember: boolean) => {
-      if (!email.trim() || !email.includes('@')) {
+    async (email: string, password: string) => {
+      if (!email.trim() || !validateEmail(email)) {
         return { ok: false, error: 'Please enter a valid email address.' };
       }
-      if (password.length < 4) {
-        return { ok: false, error: 'Password must be at least 4 characters.' };
+      if (!password) {
+        return { ok: false, error: 'Please enter your password.' };
       }
-      const matched = DEMO_ACCOUNTS.find((a) => a.email.toLowerCase() === email.trim().toLowerCase());
-      const user: AuthUser = matched ?? {
-        id: `usr-${Date.now()}`,
-        name: email.split('@')[0].replace(/[._]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
-        email: email.trim().toLowerCase(),
-        role: 'parent',
-        linkedStudentIds: ['stu-0371'],
-        avatarInitials: email.slice(0, 2).toUpperCase(),
-        isDemo: true,
-      };
-      loginDemo(user, remember);
+      const res = await signInWithSupabase(email, password);
+      if (!res.ok || !res.user) {
+        return { ok: false, error: res.error || 'Unable to sign in.' };
+      }
+      setCurrentUser(res.user);
+      isRealAuthRef.current = true;
+      setAuthModalOpen(false);
+      await refreshSupabaseData();
+      addToast(`Signed in as ${res.user.name} (${res.user.role})`, 'success');
       return { ok: true };
     },
-    [loginDemo]
+    [addToast, refreshSupabaseData]
   );
 
+  // Public sign-ups always become parent role via Supabase trigger/defaults — never admin
   const signUpPublic = useCallback(
-    (name: string, email: string, password: string, role: Exclude<UserRole, 'admin'>) => {
+    async (name: string, email: string, password: string) => {
       if (!name.trim()) return { ok: false, error: 'Full name is required.' };
-      if (!email.includes('@')) return { ok: false, error: 'Valid email address is required.' };
+      if (!validateEmail(email)) return { ok: false, error: 'Valid email address is required.' };
       if (password.length < 6) return { ok: false, error: 'Password must be at least 6 characters.' };
-      const initials = name
-        .trim()
-        .split(/\s+/)
-        .slice(0, 2)
-        .map((p) => p[0])
-        .join('')
-        .toUpperCase();
-      const user: AuthUser = {
-        id: `usr-${Date.now()}`,
-        name: name.trim(),
-        email: email.trim().toLowerCase(),
-        role,
-        linkedStudentIds: role === 'student' || role === 'parent' ? ['stu-0371'] : undefined,
-        assignedClassIds: role === 'teacher' ? ['cls-1', 'cls-2'] : undefined,
-        avatarInitials: initials || 'SM',
-        isDemo: true,
-      };
-      loginDemo(user, true);
+
+      const res = await signUpWithSupabase(name, email, password);
+      if (!res.ok) {
+        return { ok: false, error: res.error || 'Unable to create account.' };
+      }
+      if (res.needsEmailConfirm) {
+        addToast('Account created! Please check your email to confirm before signing in.', 'info');
+        return { ok: true, needsEmailConfirm: true };
+      }
+      if (res.user) {
+        setCurrentUser(res.user);
+        isRealAuthRef.current = true;
+        setAuthModalOpen(false);
+        await refreshSupabaseData();
+        addToast(`Account created and signed in as ${res.user.name}.`, 'success');
+      }
       return { ok: true };
     },
-    [loginDemo]
+    [addToast, refreshSupabaseData]
   );
 
-  const logout = useCallback(() => {
-    localStorage.removeItem(STORAGE_AUTH_KEY);
-    // Return to public parent demo view so the portal stays browseable without locking the user out
-    setCurrentUser({
-      id: 'usr-guest',
-      name: 'Guest Visitor',
-      email: '',
-      role: 'parent',
-      linkedStudentIds: [],
-      avatarInitials: 'GV',
-      isDemo: true,
-    });
-    addToast('Signed out of current session.', 'info');
+  const resetPassword = useCallback(async (email: string) => {
+    if (!validateEmail(email)) return { ok: false, error: 'Enter a valid email address.' };
+    return resetPasswordSupabase(email);
+  }, []);
+
+  const logout = useCallback(async () => {
+    await signOutSupabase();
+    setCurrentUser(GUEST_USER);
+    isRealAuthRef.current = false;
+    setSupabaseSyncError(null);
+    setDb(loadInitialDb());
+    addToast('Signed out of your Supabase account.', 'info');
   }, [addToast]);
 
   const requestConfirm = useCallback((options: ConfirmOptions) => setConfirmDialog(options), []);
@@ -527,27 +610,98 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     [addToast, currentUser.role, logActivity]
   );
 
+  const requireAuthForWrite = useCallback((): string | null => {
+    if (currentUser.isDemo || !currentUser.email) {
+      return 'Please sign in with an authorized Supabase account to save changes.';
+    }
+    return null;
+  }, [currentUser.email, currentUser.isDemo]);
+
+  const addStudent = useCallback(
+    async (studentData: Omit<Student, 'id' | 'gender'>) => {
+      const authErr = requireAuthForWrite();
+      if (authErr) {
+        addToast(authErr, 'error');
+        return { ok: false, error: authErr };
+      }
+      if (currentUser.role !== 'admin') {
+        const msg = 'Only administrators can add student records.';
+        addToast(msg, 'error');
+        return { ok: false, error: msg };
+      }
+      if (studentData.parentEmail && !validateEmail(studentData.parentEmail)) {
+        const msg = 'Please enter a valid parent email address.';
+        addToast(msg, 'error');
+        return { ok: false, error: msg };
+      }
+
+      const res = await createStudentInSupabase(studentData);
+      if (!res.ok || !res.student) {
+        const msg = res.error || 'Failed to save student to Supabase.';
+        addToast(msg, 'error');
+        return { ok: false, error: msg };
+      }
+
+      setDb((prev) => ({
+        ...prev,
+        students: [res.student!, ...prev.students],
+        activityLogs: logActivity(`Added student to Supabase: ${res.student!.name}`, 'student', prev.activityLogs),
+      }));
+      addToast(`Saved ${res.student.name} to Supabase.`, 'success');
+      return { ok: true, student: res.student };
+    },
+    [addToast, currentUser.role, logActivity, requireAuthForWrite]
+  );
+
   const updateStudent = useCallback(
-    (student: Student) => {
+    async (student: Student) => {
+      const authErr = requireAuthForWrite();
+      if (authErr) {
+        addToast(authErr, 'error');
+        return { ok: false, error: authErr };
+      }
       if (!isFemaleGender(student.gender)) {
         return { ok: false, error: 'Only female students may be enrolled at this girls-only school.' };
       }
+      if (student.parentEmail && !validateEmail(student.parentEmail)) {
+        return { ok: false, error: 'Please enter a valid parent email address.' };
+      }
+
+      const res = await updateStudentInSupabase({ ...student, gender: 'Female' });
+      if (!res.ok) {
+        const msg = res.error || 'Failed to update student in Supabase.';
+        addToast(msg, 'error');
+        return { ok: false, error: msg };
+      }
+
       setDb((prev) => ({
         ...prev,
         students: prev.students.map((s) => (s.id === student.id ? { ...student, gender: 'Female' } : s)),
         activityLogs: logActivity(`Updated student profile: ${student.name}`, 'student', prev.activityLogs),
       }));
-      addToast(`Updated ${student.name}`, 'success');
+      addToast(`Updated ${student.name} in Supabase.`, 'success');
       return { ok: true };
     },
-    [addToast, logActivity]
+    [addToast, logActivity, requireAuthForWrite]
   );
 
   const deleteStudent = useCallback(
-    (studentId: string) => {
+    async (studentId: string) => {
+      const authErr = requireAuthForWrite();
+      if (authErr) {
+        addToast(authErr, 'error');
+        return { ok: false, error: authErr };
+      }
       if (currentUser.role !== 'admin') {
-        addToast('Only administrators can delete student records.', 'error');
-        return;
+        const msg = 'Only administrators can delete student records.';
+        addToast(msg, 'error');
+        return { ok: false, error: msg };
+      }
+      const res = await deleteStudentInSupabase(studentId);
+      if (!res.ok) {
+        const msg = res.error || 'Failed to delete student from Supabase.';
+        addToast(msg, 'error');
+        return { ok: false, error: msg };
       }
       setDb((prev) => {
         const target = prev.students.find((s) => s.id === studentId);
@@ -558,6 +712,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           payments: prev.payments.filter((p) => p.studentId !== studentId),
           attendance: prev.attendance.filter((a) => a.studentId !== studentId),
           marks: prev.marks.filter((m) => m.studentId !== studentId),
+          weeklyProgress: prev.weeklyProgress.filter((w) => w.studentId !== studentId),
           activityLogs: logActivity(
             `Removed student record: ${target?.name ?? studentId}`,
             'student',
@@ -565,33 +720,41 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           ),
         };
       });
-      addToast('Student record removed.', 'info');
+      addToast('Student record deleted from Supabase.', 'info');
+      return { ok: true };
     },
-    [addToast, currentUser.role, logActivity]
+    [addToast, currentUser.role, logActivity, requireAuthForWrite]
   );
 
   const submitAdmission = useCallback(
     async (data: Omit<AdmissionApplication, 'id' | 'referenceNo' | 'status' | 'submittedAt' | 'gender'>) => {
-      if (checkDuplicateApplication(db.applications, {
-        studentName: data.studentName,
-        dateOfBirth: data.dateOfBirth,
-        guardianName: data.guardianName,
-      })) {
+      if (data.parentEmail && !validateEmail(data.parentEmail)) {
+        return { ok: false, error: 'Please enter a valid parent email address.' };
+      }
+      if (
+        checkDuplicateApplication(db.applications, {
+          studentName: data.studentName,
+          dateOfBirth: data.dateOfBirth,
+          guardianName: data.guardianName,
+        })
+      ) {
         return { ok: false, error: 'An active admission application already exists for this student.' };
       }
-      if (checkDuplicateStudent(db.students, {
-        name: data.studentName,
-        dateOfBirth: data.dateOfBirth,
-        guardianName: data.guardianName,
-      })) {
+      if (
+        checkDuplicateStudent(db.students, {
+          name: data.studentName,
+          dateOfBirth: data.dateOfBirth,
+          guardianName: data.guardianName,
+        })
+      ) {
         return { ok: false, error: 'This student is already enrolled in the school.' };
       }
 
       const referenceNo = generateReferenceNumber(db.applications);
       let savedToSupabase = false;
       let notice: string | undefined;
-
       let apiHandled = false;
+
       try {
         const resp = await fetch('/api/admissions', {
           method: 'POST',
@@ -603,6 +766,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             dateOfBirth: data.dateOfBirth,
             guardianName: data.guardianName,
             parentContact: data.parentContact,
+            parentEmail: data.parentEmail,
             whatsapp: data.whatsapp,
             address: data.address,
             classId: data.classId,
@@ -619,26 +783,19 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (ct.includes('application/json')) {
           apiHandled = true;
           const payload = await resp.json().catch(() => ({}));
-          if (!resp.ok) {
+          if (!resp.ok || !payload?.savedToSupabase) {
             return {
               ok: false,
-              error: String(payload?.error || 'Could not submit admission application.'),
+              error: String(payload?.error || payload?.message || 'Could not save admission application to Supabase.'),
             };
           }
-
-          savedToSupabase = Boolean(payload?.savedToSupabase);
-          if (!savedToSupabase && payload?.message) {
-            notice = String(payload.message);
-          }
-
-          if (savedToSupabase) {
-            setServerStatus((prev) => ({
-              ...prev,
-              mode: 'supabase',
-              supabaseTablesReady: true,
-              supabaseHint: undefined,
-            }));
-          }
+          savedToSupabase = true;
+          setServerStatus((prev) => ({
+            ...prev,
+            mode: 'supabase',
+            supabaseTablesReady: true,
+            supabaseHint: undefined,
+          }));
         }
       } catch {
         // Static host fallback handled below
@@ -651,6 +808,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           dateOfBirth: data.dateOfBirth,
           guardianName: data.guardianName,
           parentContact: data.parentContact,
+          parentEmail: data.parentEmail,
           whatsapp: data.whatsapp,
           address: data.address,
           classId: data.classId,
@@ -661,19 +819,17 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           bFormDocName: data.bFormDocName,
           guardianConsent: data.guardianConsent,
         });
-        if (!direct.ok) {
-          return { ok: false, error: direct.error || 'Could not submit admission application.' };
+        if (!direct.ok || !direct.savedToSupabase) {
+          return { ok: false, error: direct.error || 'Could not save admission application to Supabase.' };
         }
-        savedToSupabase = direct.savedToSupabase;
+        savedToSupabase = true;
         notice = direct.notice;
-        if (savedToSupabase) {
-          setServerStatus((prev) => ({
-            ...prev,
-            mode: 'supabase',
-            supabaseTablesReady: true,
-            supabaseHint: undefined,
-          }));
-        }
+        setServerStatus((prev) => ({
+          ...prev,
+          mode: 'supabase',
+          supabaseTablesReady: true,
+          supabaseHint: undefined,
+        }));
       }
 
       const application: AdmissionApplication = {
@@ -693,133 +849,151 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           'admission',
           `New Admission Application: ${referenceNo}`,
           `نئی داخلہ درخواست: ${referenceNo}`,
-          `${application.studentName} applied for admission${savedToSupabase ? ' (saved to Supabase)' : ''}.`,
+          `${application.studentName} applied for admission (saved to Supabase).`,
           `${application.studentName} نے داخلے کے لیے درخواست دی ہے۔`,
           prev.notifications
         ),
         activityLogs: logActivity(
-          `Submitted online admission ${referenceNo} for ${application.studentName}${savedToSupabase ? ' [Supabase]' : ' [Local]'}`,
+          `Submitted online admission ${referenceNo} for ${application.studentName} [Supabase]`,
           'admission',
           prev.activityLogs
         ),
       }));
 
-      if (savedToSupabase) {
-        addToast(`Saved to Supabase! Reference: ${referenceNo}`, 'success');
-      } else {
-        addToast(`Application saved locally (${referenceNo}). ${notice || ''}`.trim(), 'info');
-      }
+      addToast(`Saved to Supabase! Reference: ${referenceNo}`, 'success');
       return { ok: true, application, savedToSupabase, notice };
     },
     [addToast, db.applications, db.students, logActivity, pushNotification]
   );
 
   const updateApplicationStatus = useCallback(
-    (appId: string, status: AdmissionApplication['status'], reason?: string) => {
+    async (appId: string, status: AdmissionApplication['status'], reason?: string) => {
+      const authErr = requireAuthForWrite();
+      if (authErr) {
+        addToast(authErr, 'error');
+        return { ok: false, error: authErr };
+      }
       if (currentUser.role !== 'admin') {
-        return { ok: false, error: 'Only authorized school administrators can review admissions.' };
+        const msg = 'Only authorized school administrators can review admissions.';
+        addToast(msg, 'error');
+        return { ok: false, error: msg };
       }
 
-      let createdStudent: Student | undefined;
+      const app = db.applications.find((a) => a.id === appId);
+      if (!app) return { ok: false, error: 'Application not found.' };
 
-      setDb((prev) => {
-        const app = prev.applications.find((a) => a.id === appId);
-        if (!app) return prev;
+      if (status === 'approved') {
+        if (app.status === 'approved') return { ok: true };
+        const admissionNo = generateAdmissionNumber(db.students);
+        const rollNo = generateRollNumber(db.students, app.classId, app.preferredSection);
 
-        if (status === 'approved') {
-          if (app.status === 'approved') return prev;
-          const admissionNo = generateAdmissionNumber(prev.students);
-          const rollNo = generateRollNumber(prev.students, app.classId, app.preferredSection);
-          const newStudentId = `stu-${Date.now()}`;
-          createdStudent = {
-            id: newStudentId,
-            admissionNo,
-            rollNo,
-            name: app.studentName,
-            guardianName: app.guardianName,
-            gender: 'Female',
-            dateOfBirth: app.dateOfBirth,
-            classId: app.classId,
-            section: app.preferredSection,
-            parentContact: app.parentContact,
-            whatsapp: app.whatsapp,
-            address: app.address,
-            admissionDate: app.admissionDate || TODAY_DATE,
-            photoDataUrl: app.photoDataUrl,
-            previousSchool: app.previousSchool,
-            previousClass: app.previousClass,
-            isDemo: false,
-          };
-
-          const monthlyFee = prev.settings.monthlyFee;
-          const admissionFee = prev.settings.admissionFee;
-          const newInvoice = {
-            id: `inv-${CURRENT_BILLING_MONTH}-${newStudentId}`,
-            studentId: newStudentId,
-            billingMonth: CURRENT_BILLING_MONTH,
-            monthlyFee,
-            admissionFee,
-            totalDue: monthlyFee + admissionFee,
-            dueDate: `${CURRENT_BILLING_MONTH}-28`,
-            paidAmount: 0,
-          };
-
-          return {
-            ...prev,
-            students: [createdStudent, ...prev.students],
-            invoices: [newInvoice, ...prev.invoices],
-            applications: prev.applications.map((a) =>
-              a.id === appId
-                ? {
-                    ...a,
-                    status: 'approved',
-                    reviewedAt: new Date().toISOString(),
-                    generatedAdmissionNo: admissionNo,
-                    generatedRollNo: rollNo,
-                    rejectionReason: undefined,
-                  }
-                : a
-            ),
-            notifications: pushNotification(
-              'admission',
-              `Admission Approved: ${app.studentName}`,
-              `داخلہ منظور: ${app.studentName}`,
-              `Assigned ${admissionNo} (Roll ${rollNo}) and generated PKR ${monthlyFee} monthly invoice.`,
-              `داخلہ نمبر ${admissionNo} جاری کر دیا گیا اور ماہانہ فیس انوائس بنائی گئی۔`,
-              prev.notifications
-            ),
-            activityLogs: logActivity(
-              `Approved admission ${app.referenceNo} -> ${admissionNo} (${app.studentName})`,
-              'admission',
-              prev.activityLogs
-            ),
-          };
+        const stuRes = await createStudentInSupabase({
+          admissionNo,
+          rollNo,
+          name: app.studentName,
+          guardianName: app.guardianName,
+          dateOfBirth: app.dateOfBirth,
+          classId: app.classId,
+          section: app.preferredSection,
+          parentContact: app.parentContact,
+          parentEmail: app.parentEmail,
+          whatsapp: app.whatsapp,
+          address: app.address,
+          admissionDate: app.admissionDate || TODAY_DATE,
+          bFormNo: app.bFormDocName,
+          previousSchool: app.previousSchool,
+          previousClass: app.previousClass,
+          isDemo: false,
+        });
+        if (!stuRes.ok || !stuRes.student) {
+          const msg = stuRes.error || 'Failed to create enrolled student in Supabase.';
+          addToast(msg, 'error');
+          return { ok: false, error: msg };
         }
 
-        return {
+        const invRes = await upsertFeeInvoiceInSupabase({
+          studentId: stuRes.student.id,
+          billingMonth: CURRENT_BILLING_MONTH,
+          monthlyFee: db.settings.monthlyFee,
+          admissionFee: db.settings.admissionFee,
+          dueDate: `${CURRENT_BILLING_MONTH}-28`,
+        });
+        if (!invRes.ok || !invRes.invoice) {
+          addToast(
+            `Student created, but failed to create initial invoice: ${invRes.error || 'Unknown error'}`,
+            'error'
+          );
+        }
+
+        const statusRes = await updateAdmissionStatusInSupabase(appId, 'approved');
+        if (!statusRes.ok) {
+          addToast(statusRes.error || 'Student created, but failed to update application status.', 'error');
+          return { ok: false, error: statusRes.error };
+        }
+
+        setDb((prev) => ({
           ...prev,
+          students: [stuRes.student!, ...prev.students],
+          invoices: invRes.invoice ? [invRes.invoice, ...prev.invoices] : prev.invoices,
           applications: prev.applications.map((a) =>
             a.id === appId
               ? {
                   ...a,
-                  status,
+                  status: 'approved',
                   reviewedAt: new Date().toISOString(),
-                  rejectionReason: status === 'rejected' ? reason : undefined,
+                  generatedAdmissionNo: admissionNo,
+                  generatedRollNo: rollNo,
+                  rejectionReason: undefined,
                 }
               : a
           ),
+          notifications: pushNotification(
+            'admission',
+            `Admission Approved: ${app.studentName}`,
+            `داخلہ منظور: ${app.studentName}`,
+            `Assigned ${admissionNo} (Roll ${rollNo}) and saved to Supabase.`,
+            `داخلہ نمبر ${admissionNo} جاری کر دیا گیا اور Supabase میں محفوظ ہو گیا۔`,
+            prev.notifications
+          ),
           activityLogs: logActivity(
-            `Updated admission ${app.referenceNo} status to ${status}`,
+            `Approved admission ${app.referenceNo} -> ${admissionNo} (${app.studentName}) [Supabase]`,
             'admission',
             prev.activityLogs
           ),
-        };
-      });
+        }));
 
-      addToast(`Application updated to ${status.replace('_', ' ')}.`, 'success');
-      return { ok: true, student: createdStudent };
+        addToast(`Approved ${app.studentName} (${admissionNo}) in Supabase.`, 'success');
+        return { ok: true, student: stuRes.student };
+      }
+
+      const res = await updateAdmissionStatusInSupabase(appId, status, reason);
+      if (!res.ok) {
+        addToast(res.error || 'Failed to update application status in Supabase.', 'error');
+        return { ok: false, error: res.error };
+      }
+
+      setDb((prev) => ({
+        ...prev,
+        applications: prev.applications.map((a) =>
+          a.id === appId
+            ? {
+                ...a,
+                status,
+                reviewedAt: new Date().toISOString(),
+                rejectionReason: status === 'rejected' ? reason : undefined,
+              }
+            : a
+        ),
+        activityLogs: logActivity(
+          `Updated admission ${app.referenceNo} status to ${status} [Supabase]`,
+          'admission',
+          prev.activityLogs
+        ),
+      }));
+      addToast(`Application updated to ${status.replace('_', ' ')} in Supabase.`, 'success');
+      return { ok: true };
     },
-    [addToast, currentUser.role, logActivity, pushNotification]
+    [addToast, currentUser.role, db.applications, db.settings.admissionFee, db.settings.monthlyFee, db.students, logActivity, pushNotification, requireAuthForWrite]
   );
 
   const addTeacher = useCallback(
@@ -948,33 +1122,137 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   );
 
   const saveAttendanceBatch = useCallback(
-    (records: AttendanceRecord[]) => {
-      if (!records.length) return;
+    async (records: AttendanceRecord[]) => {
+      if (!records.length) return { ok: false, error: 'No students to save attendance for.' };
+      const authErr = requireAuthForWrite();
+      if (authErr) {
+        addToast(authErr, 'error');
+        return { ok: false, error: authErr };
+      }
+
+      const res = await upsertAttendanceBatchInSupabase(records, currentUser.id);
+      if (!res.ok || !res.rows) {
+        const msg = res.error || 'Failed to save attendance to Supabase.';
+        addToast(msg, 'error');
+        return { ok: false, error: msg };
+      }
+
       setDb((prev) => ({
         ...prev,
-        attendance: upsertAttendanceBatch(prev.attendance, records),
+        attendance: upsertAttendanceBatch(prev.attendance, res.rows!),
         activityLogs: logActivity(
-          `Saved attendance for ${records.length} students on ${records[0].date}`,
+          `Saved attendance for ${res.rows!.length} students on ${res.rows![0].date} [Supabase]`,
           'attendance',
           prev.activityLogs
         ),
       }));
-      addToast(`Attendance saved for ${records.length} students.`, 'success');
+      addToast(`Attendance saved to Supabase for ${res.rows.length} students.`, 'success');
+      return { ok: true };
     },
-    [addToast, logActivity]
+    [addToast, currentUser.id, logActivity, requireAuthForWrite]
+  );
+
+  const createOrUpdateFeeInvoice = useCallback(
+    async (input: {
+      studentId: string;
+      billingMonth: string;
+      monthlyFee: number;
+      admissionFee: number;
+      dueDate: string;
+    }) => {
+      const authErr = requireAuthForWrite();
+      if (authErr) {
+        addToast(authErr, 'error');
+        return { ok: false, error: authErr };
+      }
+      if (currentUser.role !== 'admin') {
+        const msg = 'Only administrators can create or edit fee invoices.';
+        addToast(msg, 'error');
+        return { ok: false, error: msg };
+      }
+      if (!input.studentId || !/^\d{4}-\d{2}$/.test(input.billingMonth) || !/^\d{4}-\d{2}-\d{2}$/.test(input.dueDate)) {
+        return { ok: false, error: 'Select a student, billing month (YYYY-MM), and valid due date.' };
+      }
+
+      const res = await upsertFeeInvoiceInSupabase(input);
+      if (!res.ok || !res.invoice) {
+        const msg = res.error || 'Failed to save fee invoice to Supabase.';
+        addToast(msg, 'error');
+        return { ok: false, error: msg };
+      }
+
+      setDb((prev) => {
+        const existingPaid = prev.payments
+          .filter((p) => p.invoiceId === res.invoice!.id)
+          .reduce((sum, p) => sum + p.amount, 0);
+        const mergedInvoice = { ...res.invoice!, paidAmount: existingPaid };
+        const exists = prev.invoices.some((i) => i.id === mergedInvoice.id);
+        return {
+          ...prev,
+          invoices: exists
+            ? prev.invoices.map((i) => (i.id === mergedInvoice.id ? mergedInvoice : i))
+            : [mergedInvoice, ...prev.invoices],
+          activityLogs: logActivity(
+            `Saved fee invoice (${mergedInvoice.billingMonth}, due ${mergedInvoice.dueDate}) [Supabase]`,
+            'fee',
+            prev.activityLogs
+          ),
+        };
+      });
+      addToast(`Fee invoice saved to Supabase (due ${input.dueDate}).`, 'success');
+      return { ok: true, invoice: res.invoice };
+    },
+    [addToast, currentUser.role, logActivity, requireAuthForWrite]
+  );
+
+  const updateFeeInvoiceDueDate = useCallback(
+    async (invoiceId: string, dueDate: string) => {
+      const authErr = requireAuthForWrite();
+      if (authErr) {
+        addToast(authErr, 'error');
+        return { ok: false, error: authErr };
+      }
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dueDate)) {
+        return { ok: false, error: 'Enter a valid due date (YYYY-MM-DD).' };
+      }
+      const res = await updateFeeInvoiceDueDateInSupabase(invoiceId, dueDate);
+      if (!res.ok) {
+        const msg = res.error || 'Failed to update due date in Supabase.';
+        addToast(msg, 'error');
+        return { ok: false, error: msg };
+      }
+      setDb((prev) => ({
+        ...prev,
+        invoices: prev.invoices.map((i) => (i.id === invoiceId ? { ...i, dueDate } : i)),
+        activityLogs: logActivity(`Updated invoice due date to ${dueDate} [Supabase]`, 'fee', prev.activityLogs),
+      }));
+      addToast(`Due date updated to ${dueDate}.`, 'success');
+      return { ok: true };
+    },
+    [addToast, logActivity, requireAuthForWrite]
   );
 
   const recordFeePayment = useCallback(
-    (invoiceId: string, amount: number, method: PaymentRecord['method'], note?: string) => {
+    async (invoiceId: string, amount: number, method: PaymentRecord['method'], note?: string) => {
+      const authErr = requireAuthForWrite();
+      if (authErr) {
+        addToast(authErr, 'error');
+        return { ok: false, error: authErr };
+      }
+      if (currentUser.role !== 'admin') {
+        const msg = 'Only administrators can record fee payments.';
+        addToast(msg, 'error');
+        return { ok: false, error: msg };
+      }
       const inv = db.invoices.find((i) => i.id === invoiceId);
       if (!inv) return { ok: false, error: 'Invoice not found.' };
       const remaining = inv.totalDue - inv.paidAmount;
       if (amount <= 0) return { ok: false, error: 'Payment amount must be greater than zero.' };
       if (amount > remaining) return { ok: false, error: `Amount exceeds remaining balance (PKR ${remaining}).` };
 
-      const payment: PaymentRecord = {
-        id: `pay-${Date.now()}`,
-        receiptNo: generateReceiptNumber(db.payments),
+      const receiptNo = generateReceiptNumber(db.payments);
+      const res = await recordFeePaymentInSupabase({
+        receiptNo,
         invoiceId: inv.id,
         studentId: inv.studentId,
         billingMonth: inv.billingMonth,
@@ -982,7 +1260,13 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         paymentDate: TODAY_DATE,
         method,
         note,
-      };
+      });
+
+      if (!res.ok || !res.payment) {
+        const msg = res.error || 'Failed to save fee payment to Supabase.';
+        addToast(msg, 'error');
+        return { ok: false, error: msg };
+      }
 
       setDb((prev) => {
         const stu = prev.students.find((s) => s.id === inv.studentId);
@@ -991,19 +1275,85 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           invoices: prev.invoices.map((i) =>
             i.id === invoiceId ? { ...i, paidAmount: i.paidAmount + amount } : i
           ),
-          payments: [payment, ...prev.payments],
+          payments: [res.payment!, ...prev.payments],
           activityLogs: logActivity(
-            `Collected PKR ${amount} from ${stu?.name ?? inv.studentId} (${payment.receiptNo})`,
+            `Collected PKR ${amount} from ${stu?.name ?? inv.studentId} (${res.payment!.receiptNo}) [Supabase]`,
             'fee',
             prev.activityLogs
           ),
         };
       });
 
-      addToast(`Payment recorded — Receipt ${payment.receiptNo}`, 'success');
-      return { ok: true, payment };
+      addToast(`Payment saved to Supabase — Receipt ${res.payment.receiptNo}`, 'success');
+      return { ok: true, payment: res.payment };
     },
-    [addToast, db.invoices, db.payments, logActivity]
+    [addToast, currentUser.role, db.invoices, db.payments, logActivity, requireAuthForWrite]
+  );
+
+  const saveWeeklyProgress = useCallback(
+    async (input: Omit<WeeklyProgressRecord, 'id' | 'updatedAt'>) => {
+      const authErr = requireAuthForWrite();
+      if (authErr) {
+        addToast(authErr, 'error');
+        return { ok: false, error: authErr };
+      }
+      const validationErr = validateWeeklyProgress({
+        studentId: input.studentId,
+        weekStart: input.weekStart,
+        weekEnd: input.weekEnd,
+        attendanceScore: input.attendanceScore,
+        academicScore: input.academicScore,
+      });
+      if (validationErr) return { ok: false, error: validationErr };
+
+      const res = await upsertWeeklyProgressInSupabase(input, currentUser.id);
+      if (!res.ok || !res.record) {
+        const msg = res.error || 'Failed to save weekly progress to Supabase.';
+        addToast(msg, 'error');
+        return { ok: false, error: msg };
+      }
+
+      setDb((prev) => {
+        const filtered = prev.weeklyProgress.filter(
+          (w) => !(w.studentId === res.record!.studentId && w.weekStart === res.record!.weekStart)
+        );
+        return {
+          ...prev,
+          weeklyProgress: [res.record!, ...filtered].sort((a, b) => b.weekStart.localeCompare(a.weekStart)),
+          activityLogs: logActivity(
+            `Saved weekly progress (${res.record!.weekStart}) [Supabase]`,
+            'student',
+            prev.activityLogs
+          ),
+        };
+      });
+      addToast('Weekly progress saved to Supabase.', 'success');
+      return { ok: true, record: res.record };
+    },
+    [addToast, currentUser.id, logActivity, requireAuthForWrite]
+  );
+
+  const deleteWeeklyProgress = useCallback(
+    async (id: string) => {
+      const authErr = requireAuthForWrite();
+      if (authErr) {
+        addToast(authErr, 'error');
+        return { ok: false, error: authErr };
+      }
+      const res = await deleteWeeklyProgressInSupabase(id);
+      if (!res.ok) {
+        const msg = res.error || 'Failed to delete weekly progress record.';
+        addToast(msg, 'error');
+        return { ok: false, error: msg };
+      }
+      setDb((prev) => ({
+        ...prev,
+        weeklyProgress: prev.weeklyProgress.filter((w) => w.id !== id),
+      }));
+      addToast('Weekly progress entry removed.', 'info');
+      return { ok: true };
+    },
+    [addToast, requireAuthForWrite]
   );
 
   const addExam = useCallback(
@@ -1112,11 +1462,15 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   );
 
   const resetDemoData = useCallback(() => {
+    if (!currentUser.isDemo) {
+      addToast('Cannot reset Supabase data from demo reset button.', 'error');
+      return;
+    }
     const fresh = createDemoDatabase();
     setDb(fresh);
     localStorage.setItem(STORAGE_DB_KEY, JSON.stringify(fresh));
-    addToast('Demo data reset to 400 female students, 17 female teachers, and PKR 8,000 billing.', 'info');
-  }, [addToast]);
+    addToast('Local preview demo data reset.', 'info');
+  }, [addToast, currentUser.isDemo]);
 
   const unreadNotificationsCount = useMemo(
     () => db.notifications.filter((n) => !n.read).length,
@@ -1140,13 +1494,17 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       deviceView,
       setDeviceView,
       currentUser,
+      authReady,
+      supabaseLoading,
+      supabaseSyncError,
+      refreshSupabaseData,
       authModalOpen,
       authModalTab,
       openAuthModal,
       closeAuthModal,
-      loginDemo,
       loginWithCredentials,
       signUpPublic,
+      resetPassword,
       logout,
       toasts,
       addToast,
@@ -1160,6 +1518,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       markNotificationRead,
       markAllNotificationsRead,
       updateSettings,
+      addStudent,
       updateStudent,
       deleteStudent,
       submitAdmission,
@@ -1171,7 +1530,11 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       deleteFemaleStaff,
       updateClassDetails,
       saveAttendanceBatch,
+      createOrUpdateFeeInvoice,
+      updateFeeInvoiceDueDate,
       recordFeePayment,
+      saveWeeklyProgress,
+      deleteWeeklyProgress,
       addExam,
       saveExamMarksBatch,
       submitReview,
@@ -1191,13 +1554,17 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       deviceView,
       setDeviceView,
       currentUser,
+      authReady,
+      supabaseLoading,
+      supabaseSyncError,
+      refreshSupabaseData,
       authModalOpen,
       authModalTab,
       openAuthModal,
       closeAuthModal,
-      loginDemo,
       loginWithCredentials,
       signUpPublic,
+      resetPassword,
       logout,
       toasts,
       addToast,
@@ -1211,6 +1578,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       markNotificationRead,
       markAllNotificationsRead,
       updateSettings,
+      addStudent,
       updateStudent,
       deleteStudent,
       submitAdmission,
@@ -1222,7 +1590,11 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       deleteFemaleStaff,
       updateClassDetails,
       saveAttendanceBatch,
+      createOrUpdateFeeInvoice,
+      updateFeeInvoiceDueDate,
       recordFeePayment,
+      saveWeeklyProgress,
+      deleteWeeklyProgress,
       addExam,
       saveExamMarksBatch,
       submitReview,

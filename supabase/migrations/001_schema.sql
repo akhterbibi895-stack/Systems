@@ -120,6 +120,7 @@ create table if not exists public.students (
   class_id text not null references public.classes(id),
   section text not null,
   parent_contact text not null,
+  parent_email text,
   whatsapp text,
   address text not null,
   admission_date date not null,
@@ -143,6 +144,7 @@ create table if not exists public.admission_applications (
   date_of_birth date not null,
   guardian_name text not null,
   parent_contact text not null,
+  parent_email text,
   whatsapp text,
   address text not null,
   class_id text not null references public.classes(id),
@@ -210,6 +212,22 @@ create table if not exists public.exam_marks (
   student_id uuid not null references public.students(id) on delete cascade,
   obtained_marks numeric(6,2) not null check (obtained_marks >= 0),
   unique (exam_id, student_id)
+);
+
+create table if not exists public.weekly_progress (
+  id uuid primary key default gen_random_uuid(),
+  student_id uuid not null references public.students(id) on delete cascade,
+  class_id text not null references public.classes(id),
+  week_start date not null,
+  week_end date not null check (week_end >= week_start),
+  attendance_score numeric(5,2) check (attendance_score between 0 and 100),
+  academic_score numeric(5,2) check (academic_score between 0 and 100),
+  behavior_note text,
+  teacher_remarks text,
+  recorded_by uuid references public.profiles(id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (student_id, week_start)
 );
 
 create table if not exists public.reviews (

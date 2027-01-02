@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Monitor, RotateCcw, Smartphone, Tablet } from 'lucide-react';
-import { DEMO_ACCOUNTS, useSchool } from '../../context/SchoolContext';
+import { useSchool } from '../../context/SchoolContext';
 import type { DeviceViewMode, ThemeId } from '../../types/school';
 import { ALL_THEMES } from '../../utils/i18n';
 import { resolveAssetUrl } from '../../utils/assetUrl';
@@ -31,7 +31,7 @@ export const SettingsScreen: React.FC = () => {
     deviceView,
     setDeviceView,
     currentUser,
-    loginDemo,
+    openAuthModal,
     logout,
     updateSettings,
     resetDemoData,
@@ -261,31 +261,27 @@ export const SettingsScreen: React.FC = () => {
 
       {tab === 'account' && (
         <Card className="p-5 max-w-2xl space-y-4">
-          <div className="flex items-center justify-between gap-3 pb-4 border-b theme-border">
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b theme-border">
             <div>
               <div className="font-semibold text-[var(--text-primary)]">{currentUser.name}</div>
               <div className="text-xs text-[var(--text-secondary)]">
-                {currentUser.email || 'Guest'} · Role: <span className="capitalize font-medium">{currentUser.role}</span>
+                {currentUser.email || 'Not signed in'} · Role: <span className="capitalize font-medium">{currentUser.role}</span>
               </div>
             </div>
-            <Button variant="danger" size="sm" onClick={logout}>{t.logout}</Button>
+            {currentUser.email ? (
+              <Button variant="danger" size="sm" onClick={() => void logout()}>{t.logout}</Button>
+            ) : (
+              <div className="flex items-center gap-2">
+                <Button variant="primary" size="sm" onClick={() => openAuthModal('login')}>{t.login}</Button>
+                <Button size="sm" onClick={() => openAuthModal('signup')}>{t.signUp}</Button>
+              </div>
+            )}
           </div>
-          <div>
-            <div className="text-xs font-semibold text-[var(--text-secondary)] mb-2">Switch Demo Role Account</div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {DEMO_ACCOUNTS.map((acct) => (
-                <button
-                  key={acct.id}
-                  type="button"
-                  onClick={() => loginDemo(acct)}
-                  className="p-3 rounded-lg border theme-border text-start hover:bg-[var(--bg-subtle)] cursor-pointer"
-                >
-                  <div className="text-xs font-semibold text-[var(--text-primary)]">{acct.passwordHint}</div>
-                  <div className="text-[11px] text-[var(--text-muted)]">{acct.email}</div>
-                </button>
-              ))}
-            </div>
-          </div>
+          <p className="text-xs text-[var(--text-secondary)]">
+            {currentUser.isDemo
+              ? 'Sign in with your Supabase account to view and manage live school records. New sign-ups are assigned the Parent / Guardian role by default.'
+              : 'Your session is authenticated by Supabase Auth and protected by Row-Level Security.'}
+          </p>
         </Card>
       )}
 

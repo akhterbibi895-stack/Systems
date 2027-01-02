@@ -8,7 +8,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { Download, Printer, Receipt, Search, Wallet } from 'lucide-react';
+import { Calendar, Download, Loader2, Plus, Printer, Receipt, Search, Wallet } from 'lucide-react';
 import { useSchool } from '../../context/SchoolContext';
 import type { FeeInvoice, FeeStatus, PaymentRecord } from '../../types/school';
 import { CURRENT_BILLING_MONTH } from '../../utils/schoolData';
@@ -30,7 +30,15 @@ import {
 const PAGE_SIZE = 20;
 
 export const FeesScreen: React.FC = () => {
-  const { db, t, currentUser, recordFeePayment, updateSettings } = useSchool();
+  const {
+    db,
+    t,
+    currentUser,
+    recordFeePayment,
+    createOrUpdateFeeInvoice,
+    updateFeeInvoiceDueDate,
+    updateSettings,
+  } = useSchool();
   const [tab, setTab] = useState<'invoices' | 'history' | 'charts'>('invoices');
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | FeeStatus>('all');
@@ -41,6 +49,21 @@ export const FeesScreen: React.FC = () => {
   const [payMethod, setPayMethod] = useState<PaymentRecord['method']>('Cash');
   const [payNote, setPayNote] = useState('');
   const [payError, setPayError] = useState('');
+  const [paySaving, setPaySaving] = useState(false);
+
+  const [createInvOpen, setCreateInvOpen] = useState(false);
+  const [invStudentId, setInvStudentId] = useState('');
+  const [invMonth, setInvMonth] = useState(CURRENT_BILLING_MONTH);
+  const [invMonthlyFee, setInvMonthlyFee] = useState(String(db.settings.monthlyFee));
+  const [invAdmissionFee, setInvAdmissionFee] = useState(String(db.settings.admissionFee));
+  const [invDueDate, setInvDueDate] = useState(`${CURRENT_BILLING_MONTH}-28`);
+  const [invError, setInvError] = useState('');
+  const [invSaving, setInvSaving] = useState(false);
+
+  const [editDueInv, setEditDueInv] = useState<FeeInvoice | null>(null);
+  const [editDueDateVal, setEditDueDateVal] = useState('');
+  const [editDueError, setEditDueError] = useState('');
+  const [editDueSaving, setEditDueSaving] = useState(false);
 
   const [receiptPayment, setReceiptPayment] = useState<PaymentRecord | null>(null);
   const [feeConfigOpen, setFeeConfigOpen] = useState(false);
@@ -96,16 +119,71 @@ export const FeesScreen: React.FC = () => {
     setPayError('');
   };
 
-  const handleRecordPayment = (e: React.FormEvent) => {
+  const handleRecordPayment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!payModalInvoice) return;
-    const res = recordFeePayment(payModalInvoice.id, Number(payAmount), payMethod, payNote.trim() || undefined);
-    if (!res.ok) {
-      setPayError(res.error || 'Could not record payment.');
+    setPayError('');
+    setPaySaving(true);
+    try {
+      const res = await recordFeePayment(
+        payModalInvoice.id,
+        Number(payAmount),
+        payMethod,
+        payNote.trim() || undefined
+      );
+      if (!res.ok) {
+        setPayError(res.error || 'Could not record payment.');
+        return;
+      }
+      setPayModalInvoice(null);
+      if (res.payment) setReceiptPayment(res.payment);
+    } finally {
+      setPaySaving(false);
+    }
+  };
+
+  const handleCreateInvoice = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setInvError('');
+    if (!invStudentId) {
+      setInvError('Please select a student.');
       return;
     }
-    setPayModalInvoice(null);
-    if (res.payment) setReceiptPayment(res.payment);
+    setInvSaving(true);
+    try {
+      const res = await createOrUpdateFeeInvoice({
+        studentId: invStudentId,
+        billingMonth: invMonth,
+        monthlyFee: Math.max(0, Number(invMonthlyFee) || 0),
+        admissionFee: Math.max(0, Number(invAdmissionFee) || 0),
+        dueDate: invDueDate,
+      });
+      if (!res.ok) {
+        setInvError(res.error || 'Could not save invoice.');
+        return;
+      }
+      setCreateInvOpen(false);
+      setInvStudentId('');
+    } finally {
+      setInvSaving(false);
+    }
+  };
+
+  const handleSaveDueDate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editDueInv) return;
+    setEditDueError('');
+    setEditDueSaving(true);
+    try {
+      const res = await updateFeeInvoiceDueDate(editDueInv.id, editDueDateVal);
+      if (!res.ok) {
+        setEditDueError(res.error || 'Could not update due date.');
+        return;
+      }
+      setEditDueInv(null);
+    } finally {
+      setEditDueSaving(false);
+    }
   };
 
   const downloadReceiptTxt = (p: PaymentRecord) => {
@@ -141,12 +219,13 @@ export const FeesScreen: React.FC = () => {
 
   const exportFeesCsv = () => {
     const csv = buildCsv(
-      ['Admission No', 'Student', 'Class', 'Billing Month', 'Due', 'Paid', 'Pending', 'Status'],
+      ['Admission No', 'Student', 'Class', 'Billing Month', 'Due Date', 'Due', 'Paid', 'Pending', 'Status'],
       filteredInvoices.map(({ inv, stu, status }) => [
         stu?.admissionNo ?? '',
         stu?.name ?? '',
         db.classes.find((c) => c.id === stu?.classId)?.name ?? '',
         inv.billingMonth,
+        inv.dueDate,
         inv.totalDue,
         inv.paidAmount,
         inv.totalDue - inv.paidAmount,
@@ -171,13 +250,27 @@ export const FeesScreen: React.FC = () => {
               {t.exportCsv}
             </Button>
             {currentUser.role === 'admin' && (
-              <Button onClick={() => {
-                setCfgMonthly(String(db.settings.monthlyFee));
-                setCfgAdmission(String(db.settings.admissionFee));
-                setFeeConfigOpen(true);
-              }}>
-                Configure Fees
-              </Button>
+              <>
+                <Button
+                  variant="primary"
+                  onClick={() => {
+                    setInvError('');
+                    setInvMonthlyFee(String(db.settings.monthlyFee));
+                    setInvAdmissionFee(String(db.settings.admissionFee));
+                    setCreateInvOpen(true);
+                  }}
+                >
+                  <Plus className="w-4 h-4" />
+                  Create Invoice
+                </Button>
+                <Button onClick={() => {
+                  setCfgMonthly(String(db.settings.monthlyFee));
+                  setCfgAdmission(String(db.settings.admissionFee));
+                  setFeeConfigOpen(true);
+                }}>
+                  Configure Fees
+                </Button>
+              </>
             )}
           </div>
         }
@@ -233,6 +326,7 @@ export const FeesScreen: React.FC = () => {
                   <tr className="theme-subtle border-b theme-border text-xs text-[var(--text-secondary)]">
                     <th className="py-3 px-4 text-start font-medium">Student</th>
                     <th className="py-3 px-4 text-start font-medium">Class</th>
+                    <th className="py-3 px-4 text-start font-medium">Due Date</th>
                     <th className="py-3 px-4 text-end font-medium">Monthly Due</th>
                     <th className="py-3 px-4 text-end font-medium">Paid</th>
                     <th className="py-3 px-4 text-end font-medium">Pending</th>
@@ -252,6 +346,25 @@ export const FeesScreen: React.FC = () => {
                           <div className="text-[11px] font-mono-num text-[var(--text-muted)]">{stu?.admissionNo}</div>
                         </td>
                         <td className="py-2.5 px-4 text-xs text-[var(--text-secondary)]">{clsName} ({stu?.section})</td>
+                        <td className="py-2.5 px-4 text-xs font-mono-num text-[var(--text-secondary)] whitespace-nowrap">
+                          <div className="flex items-center gap-1">
+                            <span>{inv.dueDate}</span>
+                            {currentUser.role === 'admin' && !currentUser.isDemo && (
+                              <button
+                                type="button"
+                                aria-label="Edit due date"
+                                onClick={() => {
+                                  setEditDueInv(inv);
+                                  setEditDueDateVal(inv.dueDate);
+                                  setEditDueError('');
+                                }}
+                                className="text-[var(--accent)] hover:underline cursor-pointer"
+                              >
+                                <Calendar className="w-3 h-3" />
+                              </button>
+                            )}
+                          </div>
+                        </td>
                         <td className="py-2.5 px-4 text-end font-mono-num">{formatPKR(inv.totalDue)}</td>
                         <td className="py-2.5 px-4 text-end font-mono-num text-emerald-600 dark:text-emerald-400">
                           {formatPKR(inv.paidAmount)}
@@ -408,7 +521,10 @@ export const FeesScreen: React.FC = () => {
             </div>
             <div className="flex justify-end gap-2">
               <Button onClick={() => setPayModalInvoice(null)}>Cancel</Button>
-              <Button type="submit" variant="primary">Save & Generate Receipt</Button>
+              <Button type="submit" variant="primary" disabled={paySaving}>
+                {paySaving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>{paySaving ? 'Saving...' : 'Save & Generate Receipt'}</span>
+              </Button>
             </div>
           </form>
         )}
@@ -486,6 +602,69 @@ export const FeesScreen: React.FC = () => {
           <div className="flex justify-end gap-2">
             <Button onClick={() => setFeeConfigOpen(false)}>Cancel</Button>
             <Button type="submit" variant="primary">Save Fees</Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Create Fee Invoice Modal */}
+      <Modal open={createInvOpen} onClose={() => setCreateInvOpen(false)} title="Create Fee Invoice (Supabase)" maxWidthClass="max-w-md">
+        <form onSubmit={handleCreateInvoice} className="space-y-4">
+          {invError && <div className="p-2.5 rounded-lg bg-rose-50 text-rose-800 border border-rose-200 text-xs">{invError}</div>}
+          <div>
+            <FieldLabel label="Student" required />
+            <Select value={invStudentId} onChange={(e) => setInvStudentId(e.target.value)} required>
+              <option value="">Select student...</option>
+              {db.students.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name} ({s.admissionNo})
+                </option>
+              ))}
+            </Select>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <FieldLabel label="Billing Month (YYYY-MM)" required />
+              <Input type="month" value={invMonth} onChange={(e) => setInvMonth(e.target.value)} required />
+            </div>
+            <div>
+              <FieldLabel label="Due Date" required />
+              <Input type="date" value={invDueDate} onChange={(e) => setInvDueDate(e.target.value)} required />
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <FieldLabel label="Monthly Fee (PKR)" required />
+              <Input type="number" min={0} value={invMonthlyFee} onChange={(e) => setInvMonthlyFee(e.target.value)} required />
+            </div>
+            <div>
+              <FieldLabel label="Admission Fee (PKR)" />
+              <Input type="number" min={0} value={invAdmissionFee} onChange={(e) => setInvAdmissionFee(e.target.value)} />
+            </div>
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button onClick={() => setCreateInvOpen(false)}>Cancel</Button>
+            <Button type="submit" variant="primary" disabled={invSaving}>
+              {invSaving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              <span>{invSaving ? 'Saving...' : 'Save Invoice'}</span>
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Edit Due Date Modal */}
+      <Modal open={Boolean(editDueInv)} onClose={() => setEditDueInv(null)} title="Edit Invoice Due Date" maxWidthClass="max-w-sm">
+        <form onSubmit={handleSaveDueDate} className="space-y-4">
+          {editDueError && <div className="p-2.5 rounded-lg bg-rose-50 text-rose-800 border border-rose-200 text-xs">{editDueError}</div>}
+          <div>
+            <FieldLabel label="Due Date" required />
+            <Input type="date" value={editDueDateVal} onChange={(e) => setEditDueDateVal(e.target.value)} required />
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button onClick={() => setEditDueInv(null)}>Cancel</Button>
+            <Button type="submit" variant="primary" disabled={editDueSaving}>
+              {editDueSaving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              <span>{editDueSaving ? 'Saving...' : 'Update Due Date'}</span>
+            </Button>
           </div>
         </form>
       </Modal>

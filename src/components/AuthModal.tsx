@@ -1,8 +1,7 @@
 import React, { useState } from 'react';
-import { Eye, EyeOff } from 'lucide-react';
-import { DEMO_ACCOUNTS, useSchool } from '../context/SchoolContext';
-import type { UserRole } from '../types/school';
-import { Button, FieldLabel, Input, Modal, Select } from './ui/Primitives';
+import { Eye, EyeOff, Loader2 } from 'lucide-react';
+import { useSchool } from '../context/SchoolContext';
+import { Button, FieldLabel, Input, Modal } from './ui/Primitives';
 
 export const AuthModal: React.FC = () => {
   const {
@@ -10,9 +9,9 @@ export const AuthModal: React.FC = () => {
     authModalTab,
     openAuthModal,
     closeAuthModal,
-    loginDemo,
     loginWithCredentials,
     signUpPublic,
+    resetPassword,
     addToast,
   } = useSchool();
 
@@ -20,37 +19,63 @@ export const AuthModal: React.FC = () => {
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [fullName, setFullName] = useState('');
-  const [role, setRole] = useState<Exclude<UserRole, 'admin'>>('parent');
-  const [remember, setRemember] = useState(true);
   const [showPwd, setShowPwd] = useState(false);
   const [error, setError] = useState('');
+  const [info, setInfo] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const [forgotMode, setForgotMode] = useState(false);
 
-  const handleLogin = (e: React.FormEvent) => {
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
-    if (forgotMode) {
-      if (!email.includes('@')) {
-        setError('Enter your registered email address.');
+    setInfo('');
+    setSubmitting(true);
+    try {
+      if (forgotMode) {
+        const res = await resetPassword(email);
+        if (!res.ok) {
+          setError(res.error || 'Could not send reset email.');
+          return;
+        }
+        addToast('Password reset email sent. Check your inbox.', 'success');
+        setInfo('Password reset link sent to your email address.');
+        setForgotMode(false);
         return;
       }
-      addToast('In demo mode, password reset emails are simulated. Use a demo account below.', 'info');
-      setForgotMode(false);
-      return;
+      const res = await loginWithCredentials(email, password);
+      if (!res.ok) {
+        setError(res.error || 'Unable to sign in.');
+        return;
+      }
+      setPassword('');
+    } finally {
+      setSubmitting(false);
     }
-    const res = loginWithCredentials(email, password, remember);
-    if (!res.ok) setError(res.error || 'Unable to sign in.');
   };
 
-  const handleSignUp = (e: React.FormEvent) => {
+  const handleSignUp = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setInfo('');
     if (password !== confirmPassword) {
       setError('Passwords do not match.');
       return;
     }
-    const res = signUpPublic(fullName, email, password, role);
-    if (!res.ok) setError(res.error || 'Unable to create account.');
+    setSubmitting(true);
+    try {
+      const res = await signUpPublic(fullName, email, password);
+      if (!res.ok) {
+        setError(res.error || 'Unable to create account.');
+        return;
+      }
+      if (res.needsEmailConfirm) {
+        setInfo('Account created! Please check your email inbox to verify your account, then sign in.');
+        setPassword('');
+        setConfirmPassword('');
+      }
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -59,10 +84,11 @@ export const AuthModal: React.FC = () => {
       onClose={() => {
         setForgotMode(false);
         setError('');
+        setInfo('');
         closeAuthModal();
       }}
       title={forgotMode ? 'Reset Password' : authModalTab === 'login' ? 'Sign In — SchoolMate AI' : 'Create Account'}
-      maxWidthClass="max-w-lg"
+      maxWidthClass="max-w-md"
     >
       <div className="flex gap-1 p-1 rounded-xl theme-subtle mb-5">
         <button
@@ -70,6 +96,7 @@ export const AuthModal: React.FC = () => {
           onClick={() => {
             setForgotMode(false);
             setError('');
+            setInfo('');
             openAuthModal('login');
           }}
           className={`flex-1 py-2 text-xs font-medium rounded-lg cursor-pointer ${
@@ -85,6 +112,7 @@ export const AuthModal: React.FC = () => {
           onClick={() => {
             setForgotMode(false);
             setError('');
+            setInfo('');
             openAuthModal('signup');
           }}
           className={`flex-1 py-2 text-xs font-medium rounded-lg cursor-pointer ${
@@ -102,6 +130,11 @@ export const AuthModal: React.FC = () => {
           {error}
         </div>
       )}
+      {info && (
+        <div className="mb-4 px-3 py-2.5 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs">
+          {info}
+        </div>
+      )}
 
       {authModalTab === 'login' ? (
         <form onSubmit={handleLogin} className="space-y-4">
@@ -112,7 +145,7 @@ export const AuthModal: React.FC = () => {
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="name@gghs-okhlimohla.edu.pk"
+              placeholder="you@example.com"
               required
             />
           </div>
@@ -141,19 +174,14 @@ export const AuthModal: React.FC = () => {
                 </div>
               </div>
 
-              <div className="flex items-center justify-between text-xs">
-                <label className="flex items-center gap-2 text-[var(--text-secondary)] cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={remember}
-                    onChange={(e) => setRemember(e.target.checked)}
-                    className="rounded"
-                  />
-                  Remember me
-                </label>
+              <div className="flex items-center justify-end text-xs">
                 <button
                   type="button"
-                  onClick={() => setForgotMode(true)}
+                  onClick={() => {
+                    setError('');
+                    setInfo('');
+                    setForgotMode(true);
+                  }}
                   className="text-[var(--accent)] font-medium hover:underline cursor-pointer"
                 >
                   Forgot password?
@@ -162,8 +190,9 @@ export const AuthModal: React.FC = () => {
             </>
           )}
 
-          <Button type="submit" variant="primary" className="w-full">
-            {forgotMode ? 'Send Reset Link (Demo)' : 'Sign In'}
+          <Button type="submit" variant="primary" className="w-full" disabled={submitting}>
+            {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
+            <span>{forgotMode ? 'Send Reset Link' : 'Sign In'}</span>
           </Button>
           {forgotMode && (
             <button
@@ -178,7 +207,7 @@ export const AuthModal: React.FC = () => {
       ) : (
         <form onSubmit={handleSignUp} className="space-y-4">
           <div className="text-xs text-[var(--text-secondary)] p-3 rounded-lg theme-subtle">
-            Public registration creates Parent / Guardian, Female Student, or Female Teacher accounts only. Admin access is assigned solely by authorized school leadership.
+            Public sign-ups create standard <strong>Parent / Guardian</strong> accounts only. Admin and Teacher roles can only be assigned by school leadership in Supabase.
           </div>
           <div>
             <FieldLabel label="Full name" htmlFor="signup-name" required />
@@ -201,24 +230,13 @@ export const AuthModal: React.FC = () => {
               required
             />
           </div>
-          <div>
-            <FieldLabel label="Account role" htmlFor="signup-role" required />
-            <Select
-              id="signup-role"
-              value={role}
-              onChange={(e) => setRole(e.target.value as Exclude<UserRole, 'admin'>)}
-            >
-              <option value="parent">Parent / Guardian</option>
-              <option value="student">Female Student</option>
-              <option value="teacher">Female Teacher</option>
-            </Select>
-          </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <FieldLabel label="Password" htmlFor="signup-pwd" required />
               <Input
                 id="signup-pwd"
                 type="password"
+                minLength={6}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 required
@@ -229,37 +247,19 @@ export const AuthModal: React.FC = () => {
               <Input
                 id="signup-cpwd"
                 type="password"
+                minLength={6}
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 required
               />
             </div>
           </div>
-          <Button type="submit" variant="primary" className="w-full">
-            Create Demo Account
+          <Button type="submit" variant="primary" className="w-full" disabled={submitting}>
+            {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
+            <span>Create Account</span>
           </Button>
         </form>
       )}
-
-      {/* Clearly labeled demo accounts when Supabase Auth is not connected */}
-      <div className="mt-6 pt-4 border-t theme-border">
-        <div className="text-xs font-semibold text-[var(--text-secondary)] mb-2">
-          Quick Demo Accounts (Local Demo Mode)
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-          {DEMO_ACCOUNTS.map((acct) => (
-            <button
-              key={acct.id}
-              type="button"
-              onClick={() => loginDemo(acct)}
-              className="text-start p-2.5 rounded-lg border theme-border hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer"
-            >
-              <div className="text-xs font-semibold text-[var(--text-primary)] truncate">{acct.passwordHint}</div>
-              <div className="text-[11px] text-[var(--text-muted)] truncate">{acct.email}</div>
-            </button>
-          ))}
-        </div>
-      </div>
     </Modal>
   );
 };
